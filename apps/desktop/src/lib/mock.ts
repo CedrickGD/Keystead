@@ -2372,6 +2372,17 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
     case "install_update":
       return installMockUpdate();
 
+    case "phone_install_update": {
+      // The download, then Android's installer would take over (`?update=available`).
+      await sleep(1500);
+      const info = mockUpdateInfo(true);
+      if (mockUpdateMode() !== "available" || info.version === null || info.version === info.currentVersion) {
+        fail("unsupported:update_none");
+      }
+      console.info(`[mock] Android's installer would now update to ${info.version}`);
+      return null;
+    }
+
     case "set_portable_mode": {
       const enabled = bool(args, "enabled");
       await sleep(300);
@@ -2671,6 +2682,7 @@ const PHONE_COMMANDS = new Set([
   "gdrive_login_ready",
   "link_gdrive",
   "phone_check_update",
+  "phone_install_update",
   "smb_test",
   "smb_create_folder",
   "link_smb",

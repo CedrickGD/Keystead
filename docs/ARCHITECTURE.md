@@ -209,7 +209,7 @@ folder and copies them in, and writes the vault files it changed back
 | Cloud-folder link and copy-in | 2a | the phone links one folder and copies vault files and attachments in – each copy on trial until it opens | "Cloud-folder sync (phone)" |
 | Phone write-back, conflicts | 2b | read/write permission; the phone pushes its edits (verified by reading back), a sync base per vault tells pull, push and conflict apart; conflicts are resolved by the user | "Cloud-folder sync (phone)" |
 | Desktop mirror | 2a (E7), 2b | "Kopie im Cloud-Ordner aktuell halten": the PC writes the encrypted copies into that folder; since 2b it takes the phone's edits back (scans, pull, conflicts) and offers vaults made on the phone | "Cloud-folder mirror (desktop) and phone link" |
-| Network | 1a–2b: none (E6); 2c: the server sync; 2d: cloud accounts; 2e: SMB shares, the update check | `INTERNET` + `ACCESS_NETWORK_STATE` for the WebDAV server, SMB share or cloud account (Dropbox, Google Drive) the user links and, since 2026-11-05, for the update check (`phone_check_update`: the channel's `latest.json` from GitHub), `ACCESS_LOCAL_NETWORK` for an SMB share in the home network (Android 17+, asked for at runtime), no other permission | "Network (stage 2c)" below; "Server sync (WebDAV)"; "SMB shares (phone)"; "Cloud accounts (Dropbox, Google Drive)"; "In-app updates" |
+| Network | 1a–2b: none (E6); 2c: the server sync; 2d: cloud accounts; 2e: SMB shares, the update check | `INTERNET` + `ACCESS_NETWORK_STATE` for the WebDAV server, SMB share or cloud account (Dropbox, Google Drive) the user links and, since 2026-11-05, for the update check (`phone_check_update`: the channel's `latest.json` from GitHub), `ACCESS_LOCAL_NETWORK` for an SMB share in the home network (Android 17+, asked for at runtime), since 2026-12-12 `REQUEST_INSTALL_PACKAGES` for the in-app update (`phone_install_update` + `KeysteadUpdatePlugin`), no other permission | "Network (stage 2c)" below; "Server sync (WebDAV)"; "SMB shares (phone)"; "Cloud accounts (Dropbox, Google Drive)"; "In-app updates" |
 
 * **Network (stage 2c)** – decision E6 revised by the owner on
   2026-10-23 (sync for everyone, over Wi-Fi and mobile data): the APK
@@ -218,8 +218,9 @@ folder and copies them in, and writes the vault files it changed back
   `ACCESS_NETWORK_STATE`,
   for "Nur über WLAN synchronisieren" (whether the phone is on Wi-Fi) – and,
   since 2026-11-06 (stage 2e, owner's OK), `ACCESS_LOCAL_NETWORK` for an SMB
-  share in the home network (see "SMB shares (phone)"); the
-  merged manifest adds androidx.biometric's `USE_BIOMETRIC` /
+  share in the home network (see "SMB shares (phone)") and, since
+  2026-12-12 (owner's OK), `REQUEST_INSTALL_PACKAGES` for the in-app update
+  ("In-app updates"); the merged manifest adds androidx.biometric's `USE_BIOMETRIC` /
   `USE_FINGERPRINT` and androidx.core's signature-protected receiver
   permission – nothing else (the APK gate's allowlist `ANDROID_PERMISSIONS`,
   `android-apk.mjs`, refuses any other). The phone's network code is the
@@ -231,7 +232,9 @@ folder and copies them in, and writes the vault files it changed back
   (`update::phone_check_update`: a `GET` of the channel's `latest.json`
   from GitHub through `remote::http`, once per start about 3 s after the
   welcome, unlock or main screen shows, unless `updateCheck` is off – it is
-  on by default and has no switch on the phone; "In-app updates"). The sync
+  on by default and has no switch on the phone; since 2026-12-12 also the
+  download of the newer APK from its release when the user taps
+  "Aktualisieren", `update::phone_install_update`; "In-app updates"). The sync
   clients run only for the server, share or account the user linked (a
   login itself happens in the system browser); a phone that syncs through a
   cloud folder, or that is linked to nothing, sends nothing but the update
@@ -242,10 +245,9 @@ folder and copies them in, and writes the vault files it changed back
   other HTTP client off the phone). `res/xml/network_security_config.xml`
   forbids cleartext and user-installed CAs for everything Android's own stack
   would do (the WebView loads only the app's pages). Still desktop-only: the
-  updater (the phone only checks: a banner offers the newer APK and About
-  offers "Releases auf GitHub öffnen" – `openExternal` hands either link to
-  the browser – and the user installs the newer APK over the old one,
-  "Build, CI and signing" → Updates), the website-icon fetcher
+  desktop updater (the phone has its own: `phone_install_update` downloads
+  the newer APK and `KeysteadUpdatePlugin` hands it to Android's installer,
+  "In-app updates"; About still offers "Releases auf GitHub öffnen"), the website-icon fetcher
   (the icons the PC stored are shown) and the leaked-password check. Up to
   stage 2b the APK had no `INTERNET` permission at all (no socket, a promise
   checkable in the manifest); since 2c the manifest still shows exactly what
@@ -1160,16 +1162,14 @@ updates"):
   SHA-256 and the signer certificate. The artifact `Keystead-<version>-
   android` holds `Keystead-<version>-android.apk`; the release job
   attaches it to the release.
-* **Updates**: the phone has no updater, but since 2026-11-05 an update
-  check: `phone_check_update` reads the channel's `latest.json` from GitHub
-  (a beta build the `updater-beta` channel's, `update::phone_channel`) and
-  `PhoneUpdateBanner` offers the newer APK (see "In-app updates"; the "new
-  version" hint that decision E6 planned for stage 2 through a Kotlin
-  plugin, dropped at first, is this check – in Rust, without a plugin).
-  The app downloads and installs nothing: the browser fetches the APK –
-  from the banner or from the releases page About links to – and the user
-  installs it over the old one; the package installer checks
-  certificate and versionCode, the app's data stays.
+* **Updates**: since 2026-11-05 an update check – `phone_check_update`
+  reads the channel's `latest.json` from GitHub (a beta build the
+  `updater-beta` channel's, `update::phone_channel`) and
+  `PhoneUpdateBanner` offers the newer version –, since 2026-12-12 an
+  in-app update: "Aktualisieren" (`phone_install_update`) downloads the
+  APK and `KeysteadUpdatePlugin` hands it to Android's package installer
+  (see "In-app updates"). The package installer checks certificate and
+  versionCode once more; the app's data stays.
 
 **Desktop-only, and why**:
 
@@ -1178,7 +1178,7 @@ updates"):
 | Browser bridge, extension, pairing (`browser_status`, `respond_pairing`, …) | Native Messaging exists for desktop browsers only; the phone's counterpart is an Autofill service (stage 3) |
 | Terminal UI, `open_terminal`, `open_data_dir`, `open_extension_dir` | no terminal, no file manager to show a path in |
 | Tray, single instance, `--background`, portable mode | no such concepts on Android (one task, app-private storage) |
-| In-app updates (`check_update`, `pending_update`, `install_update`) | Android installs APKs itself and checks their signature; the phone only checks and offers the APK (`phone_check_update`, above) |
+| The desktop updater (`check_update`, `pending_update`, `install_update`) | Android installs APKs itself and checks their signature; the phone has `phone_check_update` / `phone_install_update` (above) |
 | Website-icon fetcher, leaked-password check | they use reqwest's platform TLS verifier, which would need JNI set-up; permanently off on the phone (E6, unchanged by 2c) – stored icons are shown (`get_icons`) |
 | Master password, recovery key (`change_master_password`, `create_recovery_key`, `remove_recovery_key`, `unlock_with_recovery`), `delete_vault` | owner's decision for 2b: a new master password and the recovery key are made on the PC (the phone gets the new password with the next revision); deleting a vault stays a PC action. The phone edits items, folders, tags, the generator history and the vault name, and creates vaults (since 2b) |
 | Adding, saving and removing attachments (`add_attachment`, `save_attachment`, `remove_attachment`), import, export, `show_export` | they take file-dialog paths, and Android hands out `content://` URIs; the phone keeps attachments view-only (2b), so it never drops the PC's. The image preview `reveal_attachment` is on the phone; vaults and their attachments arrive through the cloud-folder sync |
@@ -3112,6 +3112,7 @@ history. The bridge's own writes are not affected.
 | `set_portable_mode` | `enabled: boolean` | `AppInfo` (moves vault files; requires locked or re-unlock) |
 | `check_update` | – | `UpdateInfo` – checks the configured channel now; network/HTTP errors → `io:<detail>` |
 | `phone_check_update` | `manual?: boolean` | **Phone only.** `PhoneUpdate { available, currentVersion, version, notes, apkUrl, releaseUrl }` – reads the channel's `latest.json` (the PC's file; a beta build reads the beta channel's – the phone has no channel choice, `update::phone_channel`; with `updateCheck` off only when `manual`) and names the newer version's APK on its release (`Keystead-<version>-android.apk`). The page shows it from the welcome screen on (no vault needed); "Herunterladen" opens the APK in the browser and Android's installer updates the app (same key, higher versionCode – the vaults stay). Redirects are followed only over https to GitHub's hosts. Not user activity |
+| `phone_install_update` | – | **Phone only.** `null` – asks `latest.json` again (the page names no URL), downloads the newer version's APK from its GitHub release (https, GitHub's hosts, at most 128 MiB) into `<cache>/updates/` and has `KeysteadUpdatePlugin` hand it to Android's package installer: only this package, a higher versionCode and the installed app's signing certificates (else `unsupported:update_not_this_app` / `update_not_newer` / `update_signature`); `unsupported:update_none` (nothing newer), `unsupported:update_download` or a network code (the download), `unsupported:update_no_installer`. Android shows its install dialog (the first time: allow installs from Keystead) and replaces the app; the data stays |
 | `pending_update` | – | `UpdateInfo \| null` – the update the last check found (no network; a reloaded page shows its banner again) |
 | `install_update` | – | `null` – downloads, verifies, locks, installs, restarts (see "In-app updates"); answers only on failure: `unsupported:update_portable` (portable copy), `unsupported:update_platform` (no build for this OS), `not_found` (nothing newer), `invalid_input:update_in_progress`, `io:<detail>` |
 | `folder_status` | – | **Phone only** (see "Cloud-folder sync (phone)"). `FolderStatus { linked, kind: "folder"\|"webdav"\|"smb"\|"dropbox"\|"gdrive"\|null, server: SyncServer\|null, cloud: SyncCloud\|null, smb: SyncSmb\|null, writable, syncing, folderName, linkedAt, lastSyncAt, lastError, files, skipped: string\|null, retryAt: number\|null }` – the linked folder, server, share or cloud account (no password or token; `skipped`: why the last automatic sync did not run – `sync_wifi_only`, `sync_backoff`; `retryAt`: while automatic syncs pause after a server error), whether the app may write it, and what the last sync found (`files` as in `link.json`; without a folder the phone's vaults with outcome `localOnly`); no access to the folder, not user activity |
@@ -3137,7 +3138,7 @@ history. The bridge's own writes are not affected.
 | `disable_device_unlock` | `vaultId: string \| null` | **Phone only.** `DeviceUnlockStatus` – removes the vault's blob (`null`: all); `deviceUnlock` goes off with the last one |
 | `unlock_with_device` | `vaultId, prompt: { title, reason, cancel }` | **Phone only.** `VaultInfo` – unlocks with the fingerprint (system prompt → sealed KEK → `unlock_with_master_kek`). `unsupported:device_unlock_not_set` (none set up, or the feature off), `unsupported:device_unlock_invalid` (reset: the setup no longer opens the vault – removed), `unsupported:device_unlock_needs_password` (the vault's copy is on trial and the setup does not fit it – kept; unlock once with the password), `not_found`, the prompt's errors as for `enable_device_unlock` (the setup stays) |
 
-**On the phone** (Android/iOS) only these commands are registered, everything else is unknown to its invoke handler: `app_info`, `list_vaults`, `session_state`, `create_vault`, `unlock_vault`, `lock_vault`, `touch_activity`, `list_items`, `list_folders`, `save_item`, `set_favorite`, `reveal_secret`, `copy_secret_field`, `totp_for_item`, `get_item_for_edit`, `trash_item`, `restore_item`, `delete_item`, `empty_trash`, `save_folder`, `delete_folder`, `rename_tag`, `delete_tag`, `reveal_attachment`, `generate_password`, `remember_generated`, `generator_history`, `reveal_generated`, `copy_generated`, `clear_generator_history`, `generator_presets`, `save_generator_preset`, `delete_generator_preset`, `set_default_generator_preset`, `password_strength`, `totp_code`, `copy_text`, `health_report`, `rename_vault`, `get_icons`, `get_settings`, `save_settings`, `sync_conflicts`, `resolve_sync_conflict` (the sync conflicts, registered on both platforms), `webdav_test`, `webdav_create_folder`, `dropbox_login`, `dropbox_login_waiting`, `gdrive_login`, `gdrive_login_ready` (the server, Dropbox and Google forms, both platforms), and the phone's own `folder_status`, `link_folder`, `phone_check_update`, `link_webdav`, `smb_test`, `smb_create_folder`, `link_smb`, `link_dropbox`, `link_gdrive`, `sync_now`, `unlink_folder` (`#[cfg(mobile)]`: the cloud-folder, server, share and cloud-account sync and the update check) and `device_unlock_status`, `enable_device_unlock`, `disable_device_unlock`, `unlock_with_device` (`#[cfg(mobile)]`: fingerprint unlock). Desktop-only stay the master password, recovery keys, deleting a vault, attachment changes, import/export, the PC's server and account settings and the network and desktop integrations (the server, share and account sync and the update check are the phone's only network code). Every change of a vault on the phone is pushed to the linked folder (`Core::request_mirror` → `mobile::sync::push_soon`). (A unit test in `gui.rs` keeps the handler lists and this section in step.)
+**On the phone** (Android/iOS) only these commands are registered, everything else is unknown to its invoke handler: `app_info`, `list_vaults`, `session_state`, `create_vault`, `unlock_vault`, `lock_vault`, `touch_activity`, `list_items`, `list_folders`, `save_item`, `set_favorite`, `reveal_secret`, `copy_secret_field`, `totp_for_item`, `get_item_for_edit`, `trash_item`, `restore_item`, `delete_item`, `empty_trash`, `save_folder`, `delete_folder`, `rename_tag`, `delete_tag`, `reveal_attachment`, `generate_password`, `remember_generated`, `generator_history`, `reveal_generated`, `copy_generated`, `clear_generator_history`, `generator_presets`, `save_generator_preset`, `delete_generator_preset`, `set_default_generator_preset`, `password_strength`, `totp_code`, `copy_text`, `health_report`, `rename_vault`, `get_icons`, `get_settings`, `save_settings`, `sync_conflicts`, `resolve_sync_conflict` (the sync conflicts, registered on both platforms), `webdav_test`, `webdav_create_folder`, `dropbox_login`, `dropbox_login_waiting`, `gdrive_login`, `gdrive_login_ready` (the server, Dropbox and Google forms, both platforms), and the phone's own `folder_status`, `link_folder`, `phone_check_update`, `phone_install_update`, `link_webdav`, `smb_test`, `smb_create_folder`, `link_smb`, `link_dropbox`, `link_gdrive`, `sync_now`, `unlink_folder` (`#[cfg(mobile)]`: the cloud-folder, server, share and cloud-account sync and the update check and install) and `device_unlock_status`, `enable_device_unlock`, `disable_device_unlock`, `unlock_with_device` (`#[cfg(mobile)]`: fingerprint unlock). Desktop-only stay the master password, recovery keys, deleting a vault, attachment changes, import/export, the PC's server and account settings and the network and desktop integrations (the server, share and account sync and the update check and download are the phone's only network code). Every change of a vault on the phone is pushed to the linked folder (`Core::request_mirror` → `mobile::sync::push_soon`). (A unit test in `gui.rs` keeps the handler lists and this section in step.)
 
 On the phone both unlocks – the master password's and the fingerprint's –
 (and on the desktop the master password's: `Core::unlock` goes through
@@ -4135,21 +4136,32 @@ are not involved (`ItemSummary` is unchanged).
 
 ## In-app updates (`src-tauri/src/update.rs`)
 
-**The phone** (since 2026-11-05): no self-install. `phone_check_update`
-reads the same `latest.json` and offers the APK of a newer version
+**The phone** (since 2026-11-05): `phone_check_update`
+reads the same `latest.json` and offers a newer version
 (`PhoneUpdateBanner`, on the welcome, unlock and main screens – no vault
 needed; "Später" hides that version, `localStorage`). A beta build
 (`2.0.1-beta.31`, the first with this rule) reads the beta channel's file, which carries every
 published build; a stable build reads the configured channel's
 (`phone_channel` – the phone's settings have no channel choice, so until
 2026-11-13 a beta on the phone looked at the stable channel and was never
-offered the next beta). The browser downloads
-it, Android's package installer updates over the installed app (same
-release key, the CI run number as versionCode), the data stays. No
-`REQUEST_INSTALL_PACKAGES`, no download in the app.
+offered the next beta). Since 2026-12-12 (owner's wish) the update
+happens in the app: "Aktualisieren" calls `phone_install_update` – the
+APK is downloaded by Rust (`remote::http`, GitHub only) into
+`<cache>/updates/` (the folder `KeysteadUpdatePlugin.updateDir` names and
+empties; removed again at every start) and the plugin checks it (package
+name, higher `longVersionCode`, the SHA-256 of its signing certificates
+equal to the installed app's – the release key) before it opens Android's
+installer (`ACTION_VIEW` with a FileProvider URI, read permission only).
+Android asks once whether Keystead may install apps
+(`REQUEST_INSTALL_PACKAGES`), then replaces the app (same key, the CI run
+number as versionCode); the data stays. A failure shows its error and "Im
+Browser laden" (the APK in the browser, as before). The plugin is
+Rust-only (no `keystead-update:*` grant). The first in-app update needs a
+build that has it: the APK before it is installed through the browser
+once more.
 
-Desktop only – the phone has no updater (a newer APK is installed over the
-old one, see "Mobile (Android)"). `tauri-plugin-updater` 2 +
+**The desktop** – the phone has its own way above (Android installs the
+newer APK over the old one). `tauri-plugin-updater` 2 +
 `tauri-plugin-process` 2. The UI never calls the plugins' JS APIs (no `updater:*`/`process:*` permission in
 `capabilities/default.json`); it uses `check_update` / `pending_update` /
 `install_update` and the `update://*` events.

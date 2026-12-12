@@ -153,9 +153,12 @@ OneDrive – mit diesen Apps ist das noch ungeprüft, siehe unten) oder **direkt
    Jede echte Keystead-APK trägt dieses Zertifikat, und Android installiert ein
    Update nur, wenn es mit demselben Zertifikat signiert ist.
 4. **Updates:** Kurz nach dem Start sieht die App bei GitHub nach, ob es eine
-   neuere Version gibt, und zeigt dann einen Hinweis mit „Herunterladen“. Die
-   APK öffnen und über die vorhandene installieren („Aktualisieren“) – deine
-   Daten bleiben. Von selbst installiert die App nichts. Vorschau-Versionen
+   neuere Version gibt, und zeigt dann einen Hinweis mit „Aktualisieren“: Die
+   App lädt die neue APK, prüft, dass sie mit demselben Zertifikat signiert
+   und neuer ist, und öffnet die Installation von Android (beim ersten Mal
+   fragt Android, ob Keystead Apps installieren darf) – deine Daten bleiben.
+   Versionen vor 2.0.1-beta.35 öffnen die APK stattdessen im Browser; dort
+   die APK über die vorhandene installieren. Vorschau-Versionen
    bis 2.0.1-beta.30 bekamen neue Betas noch nicht angeboten – dort einmal von
    Hand aktualisieren. Unter **Einstellungen → Über Keystead** öffnet
    „Releases auf GitHub öffnen“ die Releases-Seite im Browser.
@@ -335,11 +338,11 @@ den Hinweis bis zum nächsten Start aus.
   die App blockiert ist.
 - Die **portable ZIP-Version** aktualisiert sich nicht selbst; sie meldet neue
   Versionen mit einem Link zum Download.
-- Die **Android-App** installiert Updates nicht selbst: Sie sieht kurz nach dem
-  Start nach einer neueren Version und bietet deren APK zum Herunterladen an;
-  du installierst sie über die alte, siehe [Android-App](#android-app-vorschau).
+- Die **Android-App** sieht kurz nach dem Start nach einer neueren Version;
+  „Aktualisieren“ lädt die APK in der App, prüft Zertifikat und Version und
+  öffnet die Installation von Android, siehe [Android-App](#android-app-vorschau).
 - Bei der Prüfung wird nur eine Versionsdatei (`latest.json`) von GitHub abgerufen –
-  keine Tresordaten, keine Kennungen.
+  keine Tresordaten, keine Kennungen (beim Update am Handy dazu die APK).
 
 ### Terminal-Version
 
@@ -591,9 +594,12 @@ e.g. Nextcloud or OneDrive – not checked with these apps yet, see below) or
    Every genuine Keystead APK carries this certificate, and Android installs
    an update only if it is signed with the same one.
 4. **Updates:** shortly after it starts, the app checks on GitHub whether a
-   newer version exists and then shows a notice with “Download”. Open the APK
-   and install it over the old one (“Update”) – your data stays. The app
-   installs nothing by itself. Preview versions up to 2.0.1-beta.30 were not
+   newer version exists and then shows a notice with “Update”: the app
+   downloads the new APK, checks that it is newer and signed with the same
+   certificate, and opens Android's installer (the first time Android asks
+   whether Keystead may install apps) – your data stays. Versions before
+   2.0.1-beta.35 open the APK in the browser instead; install it over the old
+   one there. Preview versions up to 2.0.1-beta.30 were not
    offered new betas yet – update those once by hand. Under
    **Settings → About Keystead**, “Open releases on GitHub” opens the releases
    page in the browser.
@@ -758,11 +764,11 @@ restarts. **Later** hides the banner until the next start.
   for the app.
 - The **portable ZIP version** does not update itself; it announces new versions with
   a download link.
-- The **Android app** does not install updates itself: shortly after it starts
-  it looks for a newer version and offers its APK for download; you install it
-  over the old one, see [Android app](#android-app-preview).
+- The **Android app** looks for a newer version shortly after it starts;
+  "Update" downloads the APK in the app, checks its certificate and version and
+  opens Android's installer, see [Android app](#android-app-preview).
 - The check only fetches a version file (`latest.json`) from GitHub – no vault data,
-  no identifiers.
+  no identifiers (an update on the phone also downloads the APK).
 
 ### Terminal version
 

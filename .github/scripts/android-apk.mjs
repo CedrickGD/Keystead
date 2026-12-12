@@ -37,7 +37,10 @@ export const ANDROID_MIN_SDK = 29;
  * else fails the gate – see "Android project" in docs/ARCHITECTURE.md):
  * INTERNET for the server sync (stage 2c, WebDAV), ACCESS_NETWORK_STATE for
  * "Nur über WLAN synchronisieren", ACCESS_LOCAL_NETWORK for an SMB share in
- * the home network (Android 17+, asked for at runtime), USE_BIOMETRIC /
+ * the home network (Android 17+, asked for at runtime),
+ * REQUEST_INSTALL_PACKAGES for the in-app update (a downloaded APK of a
+ * newer release, signed like the app, handed to Android's installer),
+ * USE_BIOMETRIC /
  * USE_FINGERPRINT from androidx.biometric (fingerprint unlock) and
  * androidx.core's signature-protected receiver permission.
  */
@@ -45,6 +48,7 @@ export const ANDROID_PERMISSIONS = [
   "android.permission.INTERNET",
   "android.permission.ACCESS_NETWORK_STATE",
   "android.permission.ACCESS_LOCAL_NETWORK",
+  "android.permission.REQUEST_INSTALL_PACKAGES",
   "android.permission.USE_BIOMETRIC",
   "android.permission.USE_FINGERPRINT",
   `${ANDROID_PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`,

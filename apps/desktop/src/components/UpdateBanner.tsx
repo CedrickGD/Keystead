@@ -5,6 +5,7 @@ import type { PhoneUpdate } from "../lib/types";
 import { useT } from "../i18n";
 import { useUpdate } from "../state/update";
 import { Button } from "./Controls";
+import { useToast } from "./Toasts";
 
 /** Error text of a failed update (network errors read better than the generic `io` text). */
 export function useUpdateErrorText(): (err: unknown) => string {
@@ -176,12 +177,17 @@ function dismissedVersion(): string | null {
 
 /**
  * The phone: a newer version on the update channel – from the welcome screen
- * on, so no vault is needed. "Herunterladen" opens its APK in the browser;
- * Android's installer updates the app over the installed one (the vaults
- * stay). Asked once per start, a few seconds in; "Später" hides that version.
+ * on, so no vault is needed. "Aktualisieren" (`phone_install_update`)
+ * downloads its APK in the app and opens Android's installer, which updates
+ * the app over the installed one (the vaults stay). Should that fail, "Im
+ * Browser laden" opens the APK in the browser instead. Asked once per
+ * start, a few seconds in; "Später" hides that version.
  */
 export function PhoneUpdateBanner() {
-  const { t } = useT();
+  const { t, errorText } = useT();
+  const toast = useToast();
+  const [installing, setInstalling] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [update, setUpdate] = useState<PhoneUpdate | null>(null);
   const [dismissed, setDismissed] = useState(dismissedVersion);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -207,6 +213,18 @@ export function PhoneUpdateBanner() {
 
   if (!update?.available || !update.apkUrl || !update.version || dismissed === update.version) return null;
   const { apkUrl, version, notes } = update;
+  const install = async () => {
+    setInstalling(true);
+    try {
+      await api.phoneInstallUpdate();
+      toast.info(t("update.phoneInstallerOpened"));
+    } catch (err) {
+      setFailed(true);
+      toast.error(errorText(err));
+    } finally {
+      setInstalling(false);
+    }
+  };
   const later = () => {
     try {
       localStorage.setItem(PHONE_DISMISSED_KEY, version);
@@ -244,10 +262,15 @@ export function PhoneUpdateBanner() {
           </span>
         </div>
         <div className="update-actions">
-          <Button size="sm" variant="primary" icon={<Download />} onClick={() => openExternal(apkUrl)}>
-            {t("update.download")}
+          <Button size="sm" variant="primary" icon={<Download />} loading={installing} onClick={() => void install()}>
+            {installing ? t("update.phoneDownloading") : t("update.phoneInstall")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={later}>
+          {failed && (
+            <Button size="sm" variant="secondary" icon={<ExternalLink />} onClick={() => openExternal(apkUrl)}>
+              {t("update.phoneBrowser")}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={later} disabled={installing}>
             {t("update.later")}
           </Button>
         </div>

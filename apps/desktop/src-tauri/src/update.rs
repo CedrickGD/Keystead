@@ -18,13 +18,14 @@
 //! Only installed copies update themselves (`canInstall`): the portable
 //! build gets a link to the release page instead.
 //!
-//! The phone does not install updates itself: `phone_check_update` reads the
-//! channel's `latest.json` (the same file; a beta build reads the beta
-//! channel's, [`phone_channel`]) and, for a newer version, names
-//! its APK on the release ([`apk_url`]); the page offers it from the
-//! welcome screen on (no vault needed) and opens it in the browser, and
-//! Android's package installer updates the app (same key, higher
-//! versionCode – the vaults stay). Everything that talks to the plugin is
+//! The phone: `phone_check_update` reads the channel's `latest.json` (the
+//! same file; a beta build reads the beta channel's, [`phone_channel`])
+//! and, for a newer version, names its APK on the release ([`apk_url`]);
+//! the page offers it from the welcome screen on (no vault needed).
+//! `phone_install_update` downloads that APK and hands it to Android's
+//! package installer through the Kotlin plugin (`crate::mobile::update`:
+//! same package, newer, same signing certificates); Android replaces the
+//! app (same key, higher versionCode – the vaults stay). Everything that talks to the plugin is
 //! `#[cfg(desktop)]`.
 #![cfg_attr(mobile, allow(dead_code))]
 
@@ -200,45 +201,101 @@ pub async fn phone_check_update(
     core: crate::commands::Shared<'_>,
     manual: Option<bool>,
 ) -> crate::commands::CmdResult<PhoneUpdate> {
+    crate::commands::run(&core, false, move |c| phone_check(c, manual == Some(true))).await
+}
+
+/// The largest APK the phone downloads (the release APK is ~17 MiB).
+#[cfg(mobile)]
+pub const APK_MAX_BYTES: u64 = 128 * 1024 * 1024;
+
+/// `phone_install_update` → `null`: the phone's in-app update. Asks
+/// `latest.json` again (the page names no URL), downloads the newer
+/// version's APK from its GitHub release into the update plugin's folder
+/// and hands it to Android's package installer
+/// (`crate::mobile::update`: same package, higher versionCode, the
+/// installed app's signing certificates – else
+/// `unsupported:update_not_this_app` / `update_not_newer` /
+/// `update_signature`). No newer version → `unsupported:update_none`; a
+/// failed download → its network code or `unsupported:update_download`. Android
+/// then shows its install dialog (the first time it asks to allow
+/// installs from Keystead); the app is replaced, its data stays.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn phone_install_update(
+    app: tauri::AppHandle,
+    core: crate::commands::Shared<'_>,
+) -> crate::commands::CmdResult<()> {
+    core.touch_activity();
     crate::commands::run(&core, false, move |c| {
-        let (channel, enabled) = {
-            let st = c.state();
-            (st.settings.update_channel, st.settings.update_check)
+        let update = phone_check(c, true)?;
+        let (Some(version), Some(url), true) = (&update.version, &update.apk_url, update.available)
+        else {
+            return Err(crate::error::AppError::unsupported("update_none"));
         };
-        if !enabled && manual != Some(true) {
-            return phone_update_from(c.app_version(), None);
-        }
-        let channel = phone_channel(c.app_version(), channel);
-        let http = crate::remote::http::Http::new(crate::remote::tls::Trust::System)?;
-        let mut url = reqwest::Url::parse(endpoint(channel))
-            .map_err(|_| crate::error::AppError::io("update_manifest"))?;
-        // GitHub answers a release download with a redirect to its storage:
-        // followed at most three times, https and GitHub's hosts only.
-        for _ in 0..4 {
-            let answer = http.send(
-                http.request(reqwest::Method::GET, url.clone()),
-                0,
-                1024 * 1024,
-                "update_manifest",
-            )?;
-            match answer.status.as_u16() {
-                200 => return phone_update_from(c.app_version(), Some(&answer.body)),
-                404 | 410 => return phone_update_from(c.app_version(), None),
-                301 | 302 | 303 | 307 | 308 => {
-                    url = answer
-                        .headers
-                        .get(reqwest::header::LOCATION)
-                        .and_then(|l| l.to_str().ok())
-                        .and_then(|l| url.join(l).ok())
-                        .filter(github_host)
-                        .ok_or_else(|| crate::error::AppError::io("update_manifest"))?;
-                }
-                status => return Err(crate::error::AppError::io(format!("http {status}"))),
-            }
-        }
-        Err(crate::error::AppError::io("update_manifest"))
+        let url = reqwest::Url::parse(url)
+            .map_err(|_| crate::error::AppError::unsupported("update_download"))?;
+        let apk = github_get(url, APK_MAX_BYTES, "update_download")?
+            .ok_or_else(|| crate::error::AppError::unsupported("update_download"))?;
+        let dir = crate::mobile::update::update_dir(&app)?;
+        let path = std::path::Path::new(&dir).join(format!("Keystead-{version}.apk"));
+        std::fs::write(&path, &apk)
+            .map_err(|_| crate::error::AppError::unsupported("update_download"))?;
+        crate::mobile::update::install(&app, &path)
     })
     .await
+}
+
+/// [`phone_check_update`]'s work (`manual`: also with `updateCheck` off).
+#[cfg(mobile)]
+fn phone_check(c: &crate::state::Core, manual: bool) -> crate::error::AppResult<PhoneUpdate> {
+    let (channel, enabled) = {
+        let st = c.state();
+        (st.settings.update_channel, st.settings.update_check)
+    };
+    if !enabled && !manual {
+        return phone_update_from(c.app_version(), None);
+    }
+    let channel = phone_channel(c.app_version(), channel);
+    let url = reqwest::Url::parse(endpoint(channel))
+        .map_err(|_| crate::error::AppError::io("update_manifest"))?;
+    let body = github_get(url, 1024 * 1024, "update_manifest")?;
+    phone_update_from(c.app_version(), body.as_deref())
+}
+
+/// A `GET` of a file on GitHub (`None`: 404/410). GitHub answers a release
+/// download with a redirect to its storage: followed at most three times,
+/// https and GitHub's hosts only. `code` names a failure (`io:<code>`) and
+/// a body above `max` (`unsupported:<code>`).
+#[cfg(mobile)]
+fn github_get(
+    mut url: reqwest::Url,
+    max: u64,
+    code: &str,
+) -> crate::error::AppResult<Option<Vec<u8>>> {
+    let http = crate::remote::http::Http::new(crate::remote::tls::Trust::System)?;
+    for _ in 0..4 {
+        let answer = http.send(
+            http.request(reqwest::Method::GET, url.clone()),
+            0,
+            max,
+            code,
+        )?;
+        match answer.status.as_u16() {
+            200 => return Ok(Some(answer.body)),
+            404 | 410 => return Ok(None),
+            301 | 302 | 303 | 307 | 308 => {
+                url = answer
+                    .headers
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|l| l.to_str().ok())
+                    .and_then(|l| url.join(l).ok())
+                    .filter(github_host)
+                    .ok_or_else(|| crate::error::AppError::io(code))?;
+            }
+            status => return Err(crate::error::AppError::io(format!("http {status}"))),
+        }
+    }
+    Err(crate::error::AppError::io(code))
 }
 
 /// Where the phone's update check may be sent: https on GitHub.

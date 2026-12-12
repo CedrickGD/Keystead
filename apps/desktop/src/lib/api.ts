@@ -404,6 +404,7 @@ export const api = {
    * Reads only the channel's `latest.json` from GitHub.
    */
   phoneCheckUpdate: (manual: boolean) => call<PhoneUpdate>("phone_check_update", { manual }),
+  phoneInstallUpdate: () => call<null>("phone_install_update"),
   /** The update the last (background) check found, without a network request. */
   pendingUpdate: () => call<UpdateInfo | null>("pending_update"),
   /**

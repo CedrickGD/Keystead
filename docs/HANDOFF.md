@@ -40,8 +40,12 @@ WebView2 (ist auf Win 10/11 vorhanden).
   `B7:3D:75:…:3C:AA` ist). `versionCode` = Run-Nummer – deshalb
   `.github/workflows/build.yml` **nie umbenennen**. Seit Stufe 2e
   (2026-11-05) sucht die Android-App selbst nach Updates (`latest.json`) und
-  zeigt ein Banner – auch ohne geöffneten Tresor; „Herunterladen“ holt die
-  APK, Android installiert sie über die alte. Eine neue Beta bekommt ein
+  zeigt ein Banner – auch ohne geöffneten Tresor; seit 2026-12-12
+  (beta.35) „Aktualisieren“: die App lädt die APK selbst
+  (`phone_install_update`), `KeysteadUpdatePlugin` prüft Paket, versionCode
+  und Zertifikat und öffnet Androids Installer
+  (`REQUEST_INSTALL_PACKAGES`); vorher öffnete „Herunterladen“ die APK im
+  Browser. Eine neue Beta bekommt ein
   Handy erst ab beta.31 angeboten (bis beta.30 las es den stabilen Kanal;
   `update::phone_channel`). „Über Keystead“ verlinkt die
   Releases. Release-Notes und README nennen sie

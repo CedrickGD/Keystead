@@ -16,6 +16,9 @@
 //!   folder (stage 2c, `crate::sync_server`).
 //! * **Server password** (`secret`): sealed by the Android Keystore through
 //!   the Kotlin plugin `KeysteadSecretPlugin` (see `crate::credentials`).
+//! * **In-app update** (`update`): the Kotlin plugin `KeysteadUpdatePlugin`
+//!   hands a downloaded, checked APK to Android's package installer (see
+//!   `crate::update::phone_install_update`).
 //! * **Fingerprint unlock** (`biometric`): the Android Keystore through
 //!   `tauri-plugin-biometric` and the device-unlock commands (see
 //!   `crate::device_unlock`).
@@ -37,6 +40,7 @@ use crate::state::log;
 pub mod biometric;
 pub mod secret;
 pub mod sync;
+pub mod update;
 
 /// Sets the data directory and installs the clipboard backend. Must run
 /// before `Settings::load()` / `VaultStore::open_default()`.

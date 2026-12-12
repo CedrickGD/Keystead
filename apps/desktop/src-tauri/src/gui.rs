@@ -100,7 +100,8 @@ fn build_app(background: bool) -> tauri::Result<tauri::App> {
         // The cloud-folder sync's Kotlin plugin and the Keystore plugin for
         // the server password (Rust-only as well).
         .plugin(crate::mobile::sync::plugin())
-        .plugin(crate::mobile::secret::plugin());
+        .plugin(crate::mobile::secret::plugin())
+        .plugin(crate::mobile::update::plugin());
     // Fingerprint unlock: the Android Keystore behind the system prompt
     // (`mobile::biometric`; Rust-only as well – no `biometric:` grant).
     #[cfg(target_os = "android")]
@@ -252,6 +253,8 @@ fn build_app(background: bool) -> tauri::Result<tauri::App> {
             crate::mobile::sync::link_folder,
             #[cfg(mobile)]
             crate::update::phone_check_update,
+            #[cfg(mobile)]
+            crate::update::phone_install_update,
             #[cfg(mobile)]
             crate::mobile::sync::link_webdav,
             #[cfg(mobile)]
@@ -583,6 +586,7 @@ mod tests {
                     "opener:",
                     "keystead-folder:",
                     "keystead-secret:",
+                    "keystead-update:",
                     "biometric:",
                 ] {
                     assert!(!id.starts_with(plugin), "{file}: {id}");
@@ -844,10 +848,48 @@ mod tests {
         assert!(secret_rs.contains(r#""KeysteadSecretPlugin","#));
         assert!(secret_rs.contains(r#"pub const PLUGIN_NAME: &str = "keystead-secret";"#));
 
+        // The in-app update's plugin: Rust-only, only files in its own
+        // cache folder, only this app, newer and signed like it, handed to
+        // the installer through the FileProvider; nothing logged.
+        let update = include_str!(
+            "../gen/android/app/src/main/java/io/github/cedrickgd/keystead/KeysteadUpdatePlugin.kt"
+        );
+        assert!(update.contains(
+            "class KeysteadUpdatePlugin(private val activity: Activity) : Plugin(activity)"
+        ));
+        assert!(update.contains("apk.parentFile != dir"));
+        assert!(update.contains("archive.packageName != activity.packageName"));
+        assert!(update.contains("archive.longVersionCode <= installed.longVersionCode"));
+        assert!(update.contains("signer == null || signer != signers(installed)"));
+        assert!(update.contains("PackageManager.GET_SIGNING_CERTIFICATES"));
+        assert!(update.contains("FileProvider.getUriForFile("));
+        assert!(update.contains("Intent.FLAG_GRANT_READ_URI_PERMISSION"));
+        assert!(update.contains("Executors.newSingleThreadExecutor()"));
+        for never in [
+            "Log.",
+            "println",
+            "printStackTrace",
+            "URL(",
+            "HttpURLConnection",
+        ] {
+            assert!(!update.contains(never), "{never}");
+        }
+        for command in ["updateDir", "install"] {
+            assert!(
+                update.contains(&format!("fun {command}(invoke: Invoke)")),
+                "{command}"
+            );
+        }
+        let update_rs = include_str!("mobile/update.rs");
+        assert!(update_rs.contains(r#""io.github.cedrickgd.keystead","#));
+        assert!(update_rs.contains(r#""KeysteadUpdatePlugin","#));
+        assert!(update_rs.contains(r#"pub const PLUGIN_NAME: &str = "keystead-update";"#));
+
         // The network (stage 2c): exactly INTERNET (the server sync),
         // ACCESS_NETWORK_STATE (the Wi-Fi check) and ACCESS_LOCAL_NETWORK
         // (SMB in the home network, Android 17+), no cleartext, the system's
-        // trust anchors only (the sync's TLS is Rust's own anyway).
+        // trust anchors only (the sync's TLS is Rust's own anyway); and
+        // REQUEST_INSTALL_PACKAGES for the in-app update.
         let manifest = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
         assert!(manifest.contains(r#"android:allowBackup="false""#));
         assert!(manifest.contains(r#"android:dataExtractionRules="@xml/data_extraction_rules""#));
@@ -873,9 +915,10 @@ mod tests {
                 "android.permission.INTERNET",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.ACCESS_LOCAL_NETWORK",
+                "android.permission.REQUEST_INSTALL_PACKAGES",
             ])
         );
-        assert_eq!(manifest.matches("<uses-permission").count(), 3);
+        assert_eq!(manifest.matches("<uses-permission").count(), 4);
         assert!(!manifest.contains("uses-permission-sdk-23"));
         assert!(
             manifest.contains(r#"android:networkSecurityConfig="@xml/network_security_config""#)
@@ -1078,6 +1121,7 @@ mod tests {
                 "folder_status",
                 "link_folder",
                 "phone_check_update",
+                "phone_install_update",
                 "link_webdav",
                 "smb_test",
                 "smb_create_folder",

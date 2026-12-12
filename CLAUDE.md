@@ -69,10 +69,12 @@ clippy lints break CI otherwise).
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`; certificate SHA-256 in
   `build.yml`/README); the main manifest has exactly `INTERNET` (the phone's
   sync clients – WebDAV, Dropbox, Google Drive, SMB – and the update check
-  that reads `latest.json` from GitHub, `update::phone_check_update`: the
-  only network code on the phone),
-  `ACCESS_NETWORK_STATE` and `ACCESS_LOCAL_NETWORK` (SMB in the home network,
-  Android 17+, asked for at runtime), no
+  and download from GitHub, `update::phone_check_update` /
+  `phone_install_update`: the only network code on the phone),
+  `ACCESS_NETWORK_STATE`, `ACCESS_LOCAL_NETWORK` (SMB in the home network,
+  Android 17+, asked for at runtime) and `REQUEST_INSTALL_PACKAGES` (the
+  in-app update: `KeysteadUpdatePlugin` installs only a newer APK signed
+  like the app), no
   cleartext (`network_security_config.xml`); the APK gate allows only the
   permissions in `ANDROID_PERMISSIONS` (`android-apk.mjs`). The server
   password lives only in `credentials.rs` (DPAPI / Keystore), never in
