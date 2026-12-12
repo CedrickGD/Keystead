@@ -242,11 +242,6 @@ code {
   width: 100%;
 }
 
-/* "Tresor von einem anderen Gerät holen" spans the row under the two cards. */
-.choice-card-wide {
-  grid-column: 1 / -1;
-}
-
 /* Desktop: joining the sync of another device (WelcomeScreen, JoinFromSync). */
 .join-sync {
   align-items: stretch;

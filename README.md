@@ -443,8 +443,8 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Alte VaultX-Tresore
 
-Tresore aus **VaultX 1.x** (der alten PowerShell-Version) übernimmst du beim
-ersten Start über **„Von VaultX umsteigen“** oder später unter
+Tresore aus **VaultX 1.x** (der alten PowerShell-Version) übernimmst du
+nach dem Anlegen eines Tresors unter
 **Einstellungen → Import & Export → Importieren**. Keystead findet sie automatisch unter
 `%LOCALAPPDATA%\VaultX` (`accounts.json` + `vault_*.json`); entsperrt wird mit dem
 alten Master- oder Wiederherstellungspasswort. Die frühere Zwei-Faktor-Sperre des
@@ -938,9 +938,8 @@ offered by the updater; CI warns, and refuses to publish such a beta.
 
 ### Legacy VaultX vaults
 
-Vaults of **VaultX 1.x** (the old PowerShell version) can be imported on first start
-(**"Von VaultX umsteigen"** / "Switch from VaultX") or later via
-**Settings → Import & export → Import**.
+Vaults of **VaultX 1.x** (the old PowerShell version) can be imported once a vault
+exists, via **Settings → Import & export → Import**.
 Keystead finds them in `%LOCALAPPDATA%\VaultX` (`accounts.json` + `vault_*.json`)
 and decrypts them with the old master or recovery password; the old vault-unlock
 two-factor secret is not imported.

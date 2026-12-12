@@ -3020,7 +3020,7 @@ Argument names are camelCase on the JS side (Tauri converts to snake_case).
 Commands marked † change or export the open vault and also take
 `pageVaultId: string | null`: the vault the UI page works on (`api.ts` adds
 it – the vault the page shows, or the one it has just created or unlocked
-itself, e.g. for the setup wizard's import and recovery key). If that is not
+itself, e.g. for the setup wizard's recovery key). If that is not
 the open vault, they answer `locked` and change nothing (checked under the
 same state lock as the change, `Core::mutate_for_page`): the browser
 extension can replace the open vault a moment before the page learns of it
@@ -3480,11 +3480,11 @@ vault without recovery key is dropped silently.
   `commit_import` answers `not_found` for an unknown, replaced, cancelled,
   committed or expired id and `locked` (dropping the plan) when `pageVaultId`
   is not the plan's vault or not the open one.
-* **UI** (`ImportFlow`: as a dialog – `ImportDialog` – in the main window and
-  inline as the setup wizard's import step): (1) "Datei wählen": a large drop
+* **UI** (`ImportFlow`, shown as a dialog – `ImportDialog` – in the main
+  window; since 2026-12-12 no longer a step of the setup wizard): (1) "Datei wählen": a large drop
   zone ("Datei hierher ziehen oder klicken zum Auswählen", file picker with
   all supported extensions and "Alle Dateien"), the VaultX 1.x vaults
-  `legacy_scan` finds as one-click choices (first in the wizard), the
+  `legacy_scan` finds as one-click choices, the
   supported sources; no format choice. (2) Only for encrypted files: the
   password ("Master-Passwort des alten Tresors" with the recovery-password
   hint for VaultX 1.x, "Passwort der Exportdatei" for Keystead) with the
@@ -3505,16 +3505,18 @@ vault without recovery key is dropped silently.
   the dialog cancels a waiting plan. Numbers and "… und N weitere" use
   `duplicateCount` / `warningCount` (the lists carry at most 100 entries).
 * **Entry points**: the start panel's "Passwörter importieren", Settings →
-  Import & Export → "Importieren …", the welcome screen's "Von VaultX
-  umsteigen" (wizard step "Import", skippable) and drag & drop.
+  Import & Export → "Importieren …" and drag & drop. The welcome screen
+  offers only "Neuen Tresor erstellen" and "Tresor von einem anderen Gerät
+  holen" (2026-12-12, owner's wish: no VaultX on a fresh setup); an import
+  comes after the vault exists.
 * **Drag & drop** (`FileDropProvider` around the whole app): while files are
   dragged over the window a full-window overlay shows "Datei hier ablegen, um
   sie zu importieren" with the supported sources; the drop goes to the newest
   registered target – the open import dialog (a new file restarts its
   analysis; while it commits the file is not taken: "„x“ wurde nicht
   geöffnet, weil gerade importiert wird …"), else the main window (opens
-  the dialog with the file), else the wizard's import step. Several files:
-  the first is used. Both notes appear inside the dialog / wizard step (an
+  the dialog with the file). Several files:
+  the first is used. Both notes appear inside the dialog (an
   info box above its content), not as a toast, which would cover the
   dialog's title. Without a target (unlock screen,
   welcome screen) the overlay says "Zum Importieren zuerst den Tresor

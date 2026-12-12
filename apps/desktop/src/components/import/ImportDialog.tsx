@@ -5,7 +5,7 @@ import { ImportFlow, type ImportRequest } from "./ImportFlow";
 /** The import dialog as a modal (main window, settings, start panel, drag & drop). */
 export function ImportDialog({ request, onClose }: { request: ImportRequest | null; onClose: () => void }) {
   return (
-    <ImportFlow variant="dialog" request={request} onFinish={onClose}>
+    <ImportFlow request={request} onFinish={onClose}>
       {(layout) => (
         <Modal
           title={layout.title}

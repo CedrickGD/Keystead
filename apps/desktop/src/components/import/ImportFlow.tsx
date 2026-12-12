@@ -32,7 +32,7 @@ import { baseName, useFileDropTarget } from "./FileDrop";
 
 type Step = "choose" | "password" | "preview" | "result";
 
-/** What the surrounding container (modal or wizard card) renders. */
+/** What the surrounding container (the modal) renders. */
 export interface ImportFlowLayout {
   step: Step;
   title: string;
@@ -73,15 +73,12 @@ const FORMAT_LABEL: Record<ImportFormat, MessageKey> = {
  * Nothing is written before the user confirms the preview.
  */
 export function ImportFlow({
-  variant,
   request,
   onFinish,
   children,
 }: {
-  /** "dialog": modal (main window, settings); "wizard": a step of the setup wizard (skippable). */
-  variant: "dialog" | "wizard";
   request?: ImportRequest | null;
-  /** Close the dialog / continue the wizard. */
+  /** Close the dialog. */
   onFinish: () => void;
   children: (layout: ImportFlowLayout) => ReactNode;
 }) {
@@ -292,8 +289,8 @@ export function ImportFlow({
     return () => cancelAnimationFrame(frame);
   }, [step]);
 
-  const finishLabel = variant === "wizard" ? t("common.continue") : t("common.done");
-  const leaveLabel = variant === "wizard" ? t("common.skip") : t("common.cancel");
+  const finishLabel = t("common.done");
+  const leaveLabel = t("common.cancel");
   const preview = analysis?.preview ?? null;
   const noticeBox = notice && (
     <div className="callout callout-info import-notice" role="status">
@@ -334,7 +331,6 @@ export function ImportFlow({
     const body = (
       <div className="import-flow">
         {noticeBox}
-        {variant === "wizard" && legacyList}
         <button
           type="button"
           className={`import-drop ${busy === "analyze" ? "busy" : ""}`}
@@ -367,7 +363,7 @@ export function ImportFlow({
             </div>
           </div>
         )}
-        {variant === "dialog" && legacyList}
+        {legacyList}
         <section className="import-sources" aria-label={t("importFlow.supported")}>
           <div className="import-label">{t("importFlow.supported")}</div>
           <ul>
@@ -390,7 +386,7 @@ export function ImportFlow({
       icon: <FileUp />,
       body,
       footer: (
-        <Button variant={variant === "wizard" ? "ghost" : "secondary"} onClick={onFinish}>
+        <Button variant="secondary" onClick={onFinish}>
           {leaveLabel}
         </Button>
       ),
@@ -422,7 +418,7 @@ export function ImportFlow({
             }}
             invalid={Boolean(passwordError)}
             mono={false}
-            size={variant === "wizard" ? "lg" : "md"}
+            size="md"
             autoFocus
             data-autofocus
             data-import-focus
@@ -438,10 +434,10 @@ export function ImportFlow({
       body,
       footer: (
         <>
-          <Button variant={variant === "wizard" ? "ghost" : "secondary"} onClick={backToChoose} disabled={busy !== null}>
+          <Button variant="secondary" onClick={backToChoose} disabled={busy !== null}>
             {t("common.back")}
           </Button>
-          <Button type="submit" variant="primary" loading={busy === "analyze"} size={variant === "wizard" ? "lg" : "md"}>
+          <Button type="submit" variant="primary" loading={busy === "analyze"} size="md">
             {t("common.continue")}
           </Button>
         </>
@@ -550,8 +546,8 @@ export function ImportFlow({
           <Button variant="ghost" className="footer-start" onClick={backToChoose}>
             {t("importFlow.otherFile")}
           </Button>
-          <Button variant="primary" onClick={onFinish} size={variant === "wizard" ? "lg" : "md"} data-autofocus data-import-focus>
-            {variant === "wizard" ? t("common.continue") : t("common.close")}
+          <Button variant="primary" onClick={onFinish} size="md" data-autofocus data-import-focus>
+            {t("common.close")}
           </Button>
         </>
       ) : (
@@ -559,11 +555,9 @@ export function ImportFlow({
           <Button variant="ghost" className="footer-start" onClick={backToChoose} disabled={busy !== null}>
             {t("importFlow.otherFile")}
           </Button>
-          {variant === "dialog" && (
-            <Button variant="secondary" onClick={onFinish} disabled={busy !== null}>
-              {t("common.cancel")}
-            </Button>
-          )}
+          <Button variant="secondary" onClick={onFinish} disabled={busy !== null}>
+            {t("common.cancel")}
+          </Button>
           <Button
             variant="primary"
             icon={<Check />}
@@ -571,7 +565,7 @@ export function ImportFlow({
             disabled={toImport === 0}
             title={toImport === 0 ? t("importFlow.nothingSelectedHint") : undefined}
             onClick={() => void commit()}
-            size={variant === "wizard" ? "lg" : "md"}
+            size="md"
             data-import-focus
           >
             {toImport === 0 ? t("importFlow.nothingSelected") : tp("importFlow.importN", toImport)}
@@ -635,12 +629,10 @@ export function ImportFlow({
     icon: <CircleCheck />,
     body,
     footer: (
-      // The wizard's single action spans the card, like its other steps.
       <Button
         variant="primary"
         onClick={onFinish}
-        size={variant === "wizard" ? "lg" : "md"}
-        block={variant === "wizard"}
+        size="md"
         data-autofocus
         data-import-focus
       >

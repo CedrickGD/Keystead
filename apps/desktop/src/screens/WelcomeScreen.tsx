@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ClipboardCopy,
   Cloud,
-  FolderInput,
   FolderOpen,
   HardDrive,
   KeyRound,
@@ -29,7 +28,6 @@ import { DesktopSyncSection, SettingRow } from "./settings/SettingsPage";
 import { useMirror } from "../state/mirror";
 import { FolderOfferList } from "../components/FolderOfferDialog";
 import { RecoveryKeyReveal } from "../components/RecoveryKey";
-import { ImportFlow } from "../components/import/ImportFlow";
 import { useNoDropTargetMode } from "../components/import/FileDrop";
 import { startOnSettings } from "../lib/startView";
 import { isPhonePlatform } from "../lib/phone";
@@ -56,7 +54,7 @@ import {
   type MasterPasswordState,
 } from "../components/MasterPasswordFields";
 
-type Mode = "choose" | "create" | "import" | "join";
+type Mode = "choose" | "create" | "join";
 
 export function WelcomeScreen() {
   const { t } = useT();
@@ -67,14 +65,12 @@ export function WelcomeScreen() {
   // The phone: get the vault from the cloud folder, or create one there
   // (no import and no recovery key on the phone – both PC-only).
   if (isPhonePlatform(info.platform)) {
-    if (mode !== "choose") return <CreateVaultWizard withImport={false} phone onBack={() => setMode("choose")} />;
+    if (mode !== "choose") return <CreateVaultWizard phone onBack={() => setMode("choose")} />;
     return <PhoneWelcome onCreate={() => setMode("create")} />;
   }
 
   if (mode === "join") return <JoinFromSync onBack={() => setMode("choose")} />;
-  if (mode !== "choose") {
-    return <CreateVaultWizard withImport={mode === "import"} onBack={() => setMode("choose")} />;
-  }
+  if (mode === "create") return <CreateVaultWizard onBack={() => setMode("choose")} />;
 
   return (
     <div className="auth-screen">
@@ -102,17 +98,7 @@ export function WelcomeScreen() {
             </span>
             <ChevronRight className="choice-chevron" />
           </button>
-          <button type="button" className="choice-card" onClick={() => setMode("import")}>
-            <span className="choice-icon muted-icon">
-              <FolderInput />
-            </span>
-            <span className="choice-text">
-              <span className="choice-title">{t("welcome.importTitle")}</span>
-              <span className="choice-desc">{t("welcome.importDesc")}</span>
-            </span>
-            <ChevronRight className="choice-chevron" />
-          </button>
-          <button type="button" className="choice-card choice-card-wide" onClick={() => setMode("join")}>
+          <button type="button" className="choice-card" onClick={() => setMode("join")}>
             <span className="choice-icon">
               <MonitorSmartphone />
             </span>
@@ -515,7 +501,7 @@ function PhoneVaultSource() {
   );
 }
 
-type Step = "vault" | "import" | "recovery";
+type Step = "vault" | "recovery";
 
 function Stepper({ steps, current }: { steps: { id: Step; label: string }[]; current: Step }) {
   const currentIdx = steps.findIndex((s) => s.id === current);
@@ -535,7 +521,7 @@ function Stepper({ steps, current }: { steps: { id: Step; label: string }[]; cur
  * `phone`: only the vault step – no recovery key (PC-only) and no browser
  * extension; the new vault opens right away.
  */
-function CreateVaultWizard({ withImport, phone = false, onBack }: { withImport: boolean; phone?: boolean; onBack: () => void }) {
+function CreateVaultWizard({ phone = false, onBack }: { phone?: boolean; onBack: () => void }) {
   const { t } = useT();
   const { vaults, enterVault } = useApp();
   const [step, setStep] = useState<Step>("vault");
@@ -546,7 +532,6 @@ function CreateVaultWizard({ withImport, phone = false, onBack }: { withImport: 
 
   const steps: { id: Step; label: string }[] = [
     { id: "vault", label: t("wizard.stepVault") },
-    ...(withImport ? [{ id: "import" as Step, label: t("wizard.stepImport") }] : []),
     ...(phone ? [] : [{ id: "recovery" as Step, label: t("wizard.stepRecovery") }]),
   ];
 
@@ -576,7 +561,6 @@ function CreateVaultWizard({ withImport, phone = false, onBack }: { withImport: 
 
         {step === "vault" && (
           <CreateVaultStep
-            withImport={withImport}
             firstRun={vaults.length === 0}
             phone={phone}
             onCreated={(info) => {
@@ -585,11 +569,10 @@ function CreateVaultWizard({ withImport, phone = false, onBack }: { withImport: 
                 return;
               }
               setCreated(info);
-              setStep(withImport ? "import" : "recovery");
+              setStep("recovery");
             }}
           />
         )}
-        {step === "import" && <ImportStep onDone={() => setStep("recovery")} />}
         {step === "recovery" && (
           <RecoveryStep
             onDone={finish}
@@ -609,12 +592,10 @@ function CreateVaultWizard({ withImport, phone = false, onBack }: { withImport: 
  * so the user decides before anything could be fetched.
  */
 function CreateVaultStep({
-  withImport,
   firstRun,
   phone,
   onCreated,
 }: {
-  withImport: boolean;
   firstRun: boolean;
   /** The phone: no website icons (no network), the recovery key comes later on the PC. */
   phone: boolean;
@@ -642,8 +623,7 @@ function CreateVaultStep({
       // Evaluate the final value (the live meter is debounced).
       const finalStrength = master.password ? await api.passwordStrength(master.password) : null;
       if (masterPasswordProblem(master, finalStrength)) return;
-      // Saved before the vault exists: an import in the next step starts the
-      // icon fetcher ~2 s after it finishes. A failed save toasts; stay here.
+      // Saved before the vault exists. A failed save toasts; stay here.
       if (firstRun && !phone && websiteIcons !== settings.websiteIcons && !(await updateSettings({ websiteIcons }))) return;
       const info = await api.createVault(name.trim(), master.password);
       onCreated(info);
@@ -657,8 +637,8 @@ function CreateVaultStep({
   return (
     <form className="wizard-body" onSubmit={submit} noValidate>
       <div className="wizard-heading">
-        <h1 className="auth-title">{withImport ? t("wizard.createForImportTitle") : t("wizard.createTitle")}</h1>
-        <p className="muted">{withImport ? t("wizard.createForImportDesc") : t("wizard.createDesc")}</p>
+        <h1 className="auth-title">{t("wizard.createTitle")}</h1>
+        <p className="muted">{t("wizard.createDesc")}</p>
       </div>
 
       <Field label={t("wizard.vaultName")} htmlFor={nameId} error={showErrors && !name.trim() ? t("wizard.nameRequired") : null}>
@@ -709,31 +689,6 @@ function CreateVaultStep({
         {t("wizard.createButton")}
       </Button>
     </form>
-  );
-}
-
-/** The setup wizard's import step: the import dialog's flow inline (skippable). */
-function ImportStep({ onDone }: { onDone: () => void }) {
-  return (
-    <ImportFlow variant="wizard" onFinish={onDone}>
-      {(layout) => (
-        <form
-          className="wizard-body"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            layout.onSubmit();
-          }}
-        >
-          <div className="wizard-heading">
-            <h1 className="auth-title">{layout.title}</h1>
-            {layout.subtitle && <p className="muted">{layout.subtitle}</p>}
-          </div>
-          {layout.body}
-          <div className="wizard-actions">{layout.footer}</div>
-        </form>
-      )}
-    </ImportFlow>
   );
 }
 

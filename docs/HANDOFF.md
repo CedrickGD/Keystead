@@ -1598,6 +1598,15 @@ und die Übernahme-Angebote kam man nur mit einem offenen Tresor – also nur
   Browser-Mock der ganze Weg (Karte → Cloud-Ordner → Angebot → Übernehmen
   → Entsperren). Nicht geprüft: mit dem echten Handy des Besitzers.
 
+* **Nachtrag (Wunsch des Besitzers, gleicher Tag):** Bei der Einrichtung
+  taucht VaultX nicht mehr auf. Der Willkommensbildschirm am PC hat nur
+  noch „Neuen Tresor erstellen“ und „Tresor von einem anderen Gerät
+  holen“; die Karte „Von VaultX umsteigen“, der Import-Schritt des
+  Assistenten und die Variante `wizard` von `ImportFlow` sind weg. Der
+  Import (auch VaultX 1.x) bleibt unter Einstellungen → Import & Export,
+  wenn ein Tresor offen ist; die Hinweise beim Ablegen einer Datei ohne
+  Tresor und die Startseite nennen VaultX nicht mehr.
+
 ### Emulator-Checkliste für den Besitzer
 
 Ohne Handy prüfst du die App im Emulator `MB_S26` (API 36, x86_64). Befehle

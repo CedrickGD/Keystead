@@ -30,7 +30,7 @@ export function baseName(path: string): string {
  * Listens for files dragged onto the window (Tauri webview drag & drop) and
  * hands a dropped file to the most recently registered target
  * ({@link useFileDropTarget}): the import dialog if it is open, else the main
- * screen (which opens it) or the setup wizard's import step. While a file is
+ * screen (which opens it). While a file is
  * dragged over the window a full-window overlay explains what will happen –
  * without a target (vault locked, welcome screen) that importing needs an
  * unlocked vault first.
