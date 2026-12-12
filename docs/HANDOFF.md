@@ -1596,7 +1596,10 @@ und die Übernahme-Angebote kam man nur mit einem offenen Tresor – also nur
 * Geprüft (lokal, Windows, 2026-12-12): `cargo fmt --check`, `clippy -D
   warnings`, `cargo test --workspace`, `npm run build`, Node-Tests, im
   Browser-Mock der ganze Weg (Karte → Cloud-Ordner → Angebot → Übernehmen
-  → Entsperren). Nicht geprüft: mit dem echten Handy des Besitzers.
+  → Entsperren). **Am Gerät bestätigt (2026-12-12, beta.34):** frisch
+  aufgesetzter PC holt den Handy-Tresor über die NAS-Freigabe
+  (`Y:\Personal Data\VaultSync`, SMB) – Übernehmen und Entsperren klappen
+  (Meldung des Besitzers).
 
 * **Nachtrag (Wunsch des Besitzers, gleicher Tag):** Bei der Einrichtung
   taucht VaultX nicht mehr auf. Der Willkommensbildschirm am PC hat nur
