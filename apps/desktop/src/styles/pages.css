@@ -242,6 +242,51 @@ code {
   width: 100%;
 }
 
+/* "Tresor von einem anderen Gerät holen" spans the row under the two cards. */
+.choice-card-wide {
+  grid-column: 1 / -1;
+}
+
+/* Desktop: joining the sync of another device (WelcomeScreen, JoinFromSync). */
+.join-sync {
+  align-items: stretch;
+  gap: 20px;
+}
+
+.join-sync .welcome-hero {
+  margin-bottom: 8px;
+}
+
+.join-hero-icon {
+  width: 56px;
+  height: 56px;
+}
+
+.join-hero-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.join-sync .settings-section {
+  width: 100%;
+}
+
+.join-vaults {
+  padding: 16px 20px;
+}
+
+.join-waiting {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: var(--text-2);
+}
+
+.join-waiting .spinner {
+  flex: none;
+  margin-top: 3px;
+}
+
 .choice-card {
   display: flex;
   align-items: center;

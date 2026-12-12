@@ -1229,6 +1229,11 @@ function scheduleMirrorPass(): void {
   window.clearTimeout(mirrorTimer);
   mirrorTimer = window.setTimeout(() => {
     const s = getState();
+    // A PC without vaults (`?mock=empty`, "Tresor von einem anderen Gerät
+    // holen"): the first scan finds the phone's vault and offers it.
+    if ((s.settings.mirrorFolder || s.settings.syncServer || s.settings.syncCloud) && s.vaults.size === 0 && !isPhone()) {
+      mockPhoneNewVault();
+    }
     if ((!s.settings.mirrorFolder && !s.settings.syncServer && !s.settings.syncCloud) || !s.unlockedId || isPhone()) return;
     const before = JSON.stringify(mirrorStatus());
     if (s.mirror.lost) {

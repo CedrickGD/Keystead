@@ -66,6 +66,7 @@ import { WebsiteIconsSetting } from "./WebsiteIconsSetting";
 import { useFolderSync } from "../../state/sync";
 import { useDeviceUnlock } from "../../state/deviceUnlock";
 import { useMirror } from "../../state/mirror";
+import { FolderOfferList } from "../../components/FolderOfferDialog";
 import {
   PhoneServerDialog,
   RelinkBanner,
@@ -1229,7 +1230,16 @@ type SyncMethod = "none" | "folder" | "webdav" | CloudProvider;
  * docs/ARCHITECTURE.md) or, since stage 2c, a WebDAV server ("Server sync
  * (WebDAV)"); one method at a time.
  */
-function DesktopSyncSection() {
+export function DesktopSyncSection({
+  id = "sync",
+  title,
+  description,
+}: {
+  /** Another id, title and description where it is not the settings page's section (the welcome screen). */
+  id?: string;
+  title?: string;
+  description?: string;
+} = {}) {
   const { t, formatDateTime, formatRelative, formatUntil } = useT();
   const mirror = useMirror();
   const { info, settings } = useApp();
@@ -1300,7 +1310,7 @@ function DesktopSyncSection() {
   );
 
   return (
-    <SettingsSection id="sync" title={t("settings.sync")} description={t("settings.syncDescPc")}>
+    <SettingsSection id={id} title={title ?? t("settings.sync")} description={description ?? t("settings.syncDescPc")}>
       <SettingRow title={t("sync.method")} description={soon ? t(soon) : undefined} stacked>
         <Segmented<SyncMethod>
           value={method}
@@ -1423,37 +1433,7 @@ function PhoneSection() {
     <SettingsSection id="phone" title={t("settings.phone")} description={t("settings.phoneDesc")}>
       {on && mirror.offers.length > 0 && (
         <SettingRow title={t("sync.offer.listTitle")} description={t("sync.offer.listDesc")} stacked>
-          <ul className="offer-list">
-            {mirror.offers.map((offer) => (
-              <li key={offer.vaultId} className="offer-row">
-                <span className="offer-row-text">
-                  <strong className="truncate">{offer.name}</strong>
-                  <span className="subtle">
-                    {t("sync.offer.changed", { when: formatRelative(offer.updatedAt) })} · {formatDateTime(offer.updatedAt)}
-                  </span>
-                </span>
-                <span className="offer-row-actions">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={mirror.offerBusy !== null}
-                    onClick={() => void mirror.dismiss(offer)}
-                  >
-                    {t("sync.offer.dismiss")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={mirror.offerBusy === offer.vaultId}
-                    disabled={mirror.offerBusy !== null && mirror.offerBusy !== offer.vaultId}
-                    onClick={() => void mirror.adopt(offer)}
-                  >
-                    {t("sync.offer.adopt")}
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <FolderOfferList />
         </SettingRow>
       )}
       {on && mirror.copies.length > 0 && (

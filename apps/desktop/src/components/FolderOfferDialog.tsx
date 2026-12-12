@@ -74,3 +74,51 @@ export function FolderOfferDialog({
     </Modal>
   );
 }
+
+/**
+ * The offers as a list with "Übernehmen" / "Nicht übernehmen" per vault –
+ * Settings → Handy and the welcome screen's "Von einem anderen Gerät holen".
+ * `onAdopted` runs after a vault was taken.
+ */
+export function FolderOfferList({ onAdopted }: { onAdopted?: () => void }) {
+  const { t, formatRelative, formatDateTime } = useT();
+  const mirror = useMirror();
+  if (!mirror) return null;
+  return (
+    <ul className="offer-list">
+      {mirror.offers.map((offer) => (
+        <li key={offer.vaultId} className="offer-row">
+          <span className="offer-row-text">
+            <strong className="truncate">{offer.name}</strong>
+            <span className="subtle">
+              {t("sync.offer.changed", { when: formatRelative(offer.updatedAt) })} · {formatDateTime(offer.updatedAt)}
+            </span>
+          </span>
+          <span className="offer-row-actions">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={mirror.offerBusy !== null}
+              onClick={() => void mirror.dismiss(offer)}
+            >
+              {t("sync.offer.dismiss")}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={mirror.offerBusy === offer.vaultId}
+              disabled={mirror.offerBusy !== null && mirror.offerBusy !== offer.vaultId}
+              onClick={() =>
+                void mirror.adopt(offer).then((ok) => {
+                  if (ok) onAdopted?.();
+                })
+              }
+            >
+              {t("sync.offer.adopt")}
+            </Button>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}

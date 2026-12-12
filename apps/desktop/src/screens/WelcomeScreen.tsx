@@ -25,7 +25,9 @@ import { useT } from "../i18n";
 import { useApp } from "../state/app";
 import { Logo } from "../components/Logo";
 import { Button, Field, Switch } from "../components/Controls";
-import { SettingRow } from "./settings/SettingsPage";
+import { DesktopSyncSection, SettingRow } from "./settings/SettingsPage";
+import { useMirror } from "../state/mirror";
+import { FolderOfferList } from "../components/FolderOfferDialog";
 import { RecoveryKeyReveal } from "../components/RecoveryKey";
 import { ImportFlow } from "../components/import/ImportFlow";
 import { useNoDropTargetMode } from "../components/import/FileDrop";
@@ -54,7 +56,7 @@ import {
   type MasterPasswordState,
 } from "../components/MasterPasswordFields";
 
-type Mode = "choose" | "create" | "import";
+type Mode = "choose" | "create" | "import" | "join";
 
 export function WelcomeScreen() {
   const { t } = useT();
@@ -69,6 +71,7 @@ export function WelcomeScreen() {
     return <PhoneWelcome onCreate={() => setMode("create")} />;
   }
 
+  if (mode === "join") return <JoinFromSync onBack={() => setMode("choose")} />;
   if (mode !== "choose") {
     return <CreateVaultWizard withImport={mode === "import"} onBack={() => setMode("choose")} />;
   }
@@ -109,6 +112,16 @@ export function WelcomeScreen() {
             </span>
             <ChevronRight className="choice-chevron" />
           </button>
+          <button type="button" className="choice-card choice-card-wide" onClick={() => setMode("join")}>
+            <span className="choice-icon">
+              <MonitorSmartphone />
+            </span>
+            <span className="choice-text">
+              <span className="choice-title">{t("welcome.joinTitle")}</span>
+              <span className="choice-desc">{t("welcome.joinDesc")}</span>
+            </span>
+            <ChevronRight className="choice-chevron" />
+          </button>
         </div>
 
         <ul className="welcome-features">
@@ -134,6 +147,77 @@ export function WelcomeScreen() {
             </span>
           </li>
         </ul>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Desktop: "Von einem anderen Gerät holen" – a PC without a vault (or with
+ * others) joins the sync another device already uses (phone or PC): the
+ * same method picker as Settings → Synchronisierung (`DesktopSyncSection`),
+ * then the vaults found there that this PC does not have (`folder_offers`);
+ * "Übernehmen" (`adopt_folder_vault`) puts one into the vault list and the
+ * unlock screen opens – it unlocks with its own master password. Any number
+ * of devices can share one folder, server or account ("Cloud-folder mirror
+ * (desktop) and phone link" in docs/ARCHITECTURE.md).
+ */
+function JoinFromSync({ onBack }: { onBack: () => void }) {
+  const { t } = useT();
+  const { settings, showUnlock } = useApp();
+  const mirror = useMirror();
+  const linked = settings.mirrorFolder !== null || settings.syncServer !== null || settings.syncCloud !== null;
+  const offers = mirror?.offers ?? [];
+  const remote = settings.mirrorFolder === null && linked;
+  return (
+    <div className="auth-screen">
+      <div className="welcome join-sync">
+        <button type="button" className="btn btn-ghost btn-sm welcome-back" onClick={onBack}>
+          <ArrowLeft />
+          {t("common.back")}
+        </button>
+        <div className="welcome-hero">
+          <span className="choice-icon join-hero-icon">
+            <MonitorSmartphone />
+          </span>
+          <h1>{t("join.title")}</h1>
+          <p>{t("join.subtitle")}</p>
+        </div>
+        <ol className="guide-steps join-steps">
+          {(
+            [
+              ["join.step1Title", "join.step1Text", false],
+              ["join.step2Title", "join.step2Text", linked],
+              ["join.step3Title", "join.step3Text", false],
+            ] as const
+          ).map(([title, text, done], i) => (
+            <li key={title} className={`guide-step ${done ? "done" : ""}`}>
+              <span className="guide-num">{done ? <Check /> : i + 1}</span>
+              <div className="guide-body">
+                <strong>{t(title)}</strong>
+                <p>{t(text)}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <DesktopSyncSection id="join-sync" title={t("join.methodTitle")} description={t("join.methodDesc")} />
+        <section className="settings-section" aria-labelledby="join-vaults-title">
+          <div className="settings-section-head">
+            <h2 id="join-vaults-title">{t("join.vaultsTitle")}</h2>
+          </div>
+          <div className="card settings-card join-vaults">
+            {!linked ? (
+              <p className="subtle">{t("join.pickFirst")}</p>
+            ) : offers.length > 0 ? (
+              <FolderOfferList onAdopted={showUnlock} />
+            ) : (
+              <p className="join-waiting" role="status">
+                <span className="spinner" aria-hidden />
+                <span>{remote ? t("join.waitingRemote") : t("join.waiting")}</span>
+              </p>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

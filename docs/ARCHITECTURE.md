@@ -1433,7 +1433,25 @@ Nextcloud or OneDrive client syncs the folder. Desktop only
   own master password), "Nicht übernehmen" (`dismiss_folder_vault`, never
   asked again), the X / Escape puts it off until the next start. Settings →
   Handy lists the same offers ("Neue Tresore im Cloud-Ordner") with both
-  buttons. Never shown while a pairing request is open.
+  buttons (`FolderOfferList`). Never shown while a pairing request is open.
+* **Joining from the welcome screen** (desktop, `WelcomeScreen.tsx`
+  `JoinFromSync`; 2026-12-12): a PC without a vault – or one adding
+  another – has a third card "Tresor von einem anderen Gerät holen". It
+  shows three steps (set up the sync on the other device; choose the same
+  here – a network share/NAS is a "Cloud-Ordner" with its UNC path; take
+  the vault and unlock it), the same method picker as Settings →
+  Synchronisierung (`DesktopSyncSection` with its own id and title) and
+  the offers (`FolderOfferList`; "Übernehmen" → `adopt_folder_vault`, then
+  the unlock screen). Until a method is set it asks for one; with one and
+  no offer yet it says the next scan comes within 20 s (folder) or 60 s
+  (server, account). No new command: the worker scans without any vault
+  open or present, `save_settings` / `set_sync_*` need no unlocked vault.
+  The offer dialog is not shown on the welcome screen (the list is). Any
+  number of devices share one folder, server or account: each keeps its
+  own base per vault, and the sync decision rule and `syncProof` decide
+  against whatever copy is there, whoever wrote it. Mock: a desktop mock
+  without vaults (`?mock=empty`) gets the "Handy-Tresor" offer from the
+  first pass after a method is set.
 * **The phone's conflict copies** (`FolderConflictCopy { fileName,
   vaultId, vaultName, revision, updatedAt }` from the plain header): a scan
   also lists the folder's top-level

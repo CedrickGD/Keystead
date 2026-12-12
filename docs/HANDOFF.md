@@ -1566,6 +1566,38 @@ ist das seit 2026-11-13 geklärt: nein – der Picker bietet auf dem S26 nur
 den Gerätespeicher und Termux an (s. o.). Es bleibt beim vereinfachten
 SMB-Dialog oben.
 
+### Mehrere Geräte: neuer PC holt den Tresor vom Handy (2026-12-12)
+
+Anlass: Der Besitzer hatte einen frisch aufgesetzten PC, der einzige Tresor
+lag auf dem Handy – und der Willkommensbildschirm des PCs bot nur
+„Neuen Tresor erstellen“ und „Von VaultX umsteigen“. Der Abgleich selbst
+konnte schon beliebig viele Geräte (jedes hat je Tresor seine eigene Basis,
+die Entscheidungsregel und der `syncProof` prüfen gegen die Kopie im
+Ordner, egal wer sie schrieb), aber an die Einstellung „Synchronisierung“
+und die Übernahme-Angebote kam man nur mit einem offenen Tresor – also nur
+über einen Wegwerf-Tresor.
+
+* **Neu**: dritte Karte „Tresor von einem anderen Gerät holen“ am PC
+  (`WelcomeScreen.tsx`, `JoinFromSync`; auch über „Neuen Tresor erstellen“
+  vom Entsperren aus, für weitere Tresore). Drei Schritte, derselbe
+  „Abgleich über“-Wähler wie in den Einstellungen (`DesktopSyncSection`,
+  jetzt exportiert), darunter die gefundenen Tresore (`FolderOfferList`,
+  aus Einstellungen → Handy herausgezogen). „Übernehmen“ → Entsperren mit
+  dem Master-Passwort des Tresors. Netzwerkfreigabe/NAS: am PC als
+  „Cloud-Ordner“ mit UNC-Pfad (`\\NAS\Freigabe\Ordner`).
+* Kein neuer Befehl, keine Änderung am Backend: der Worker scannt auch ohne
+  Tresor (alle 20 s bzw. 60 s), Einstellungen und `set_sync_*` brauchen
+  keinen entsperrten Tresor. Mock: `?mock=empty` → Karte → eine Methode
+  wählen → „Handy-Tresor“ (Passwort `demo`) wird angeboten.
+* Neuer Test `mirror::tests::fresh_pcs_join_the_phones_vault_and_all_three_converge`:
+  Tresor nur auf dem Handy → zwei PCs ohne Tresor finden ihn beim
+  periodischen Scan, übernehmen und entsperren ihn; Änderungen von PC 1,
+  PC 2 und Handy kommen ohne Konflikt auf allen drei an.
+* Geprüft (lokal, Windows, 2026-12-12): `cargo fmt --check`, `clippy -D
+  warnings`, `cargo test --workspace`, `npm run build`, Node-Tests, im
+  Browser-Mock der ganze Weg (Karte → Cloud-Ordner → Angebot → Übernehmen
+  → Entsperren). Nicht geprüft: mit dem echten Handy des Besitzers.
+
 ### Emulator-Checkliste für den Besitzer
 
 Ohne Handy prüfst du die App im Emulator `MB_S26` (API 36, x86_64). Befehle

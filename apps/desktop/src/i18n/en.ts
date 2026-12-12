@@ -221,6 +221,27 @@ export const en: Record<MessageKey, string> = {
   "welcome.createDesc": "Start fresh with your own master password.",
   "welcome.importTitle": "Switch from VaultX",
   "welcome.importDesc": "Create a new vault and bring over your passwords from VaultX 1.x, your browser or Bitwarden.",
+  "welcome.joinTitle": "Get a vault from another device",
+  "welcome.joinDesc": "Your vault is already on your phone or another PC? Connect this PC to the same sync and take it over.",
+  "join.title": "Get a vault from another device",
+  "join.subtitle":
+    "Any number of devices – phones and PCs – can share one cloud folder, WebDAV server or cloud account. Each keeps its vaults in sync through it.",
+  "join.step1Title": "Set up sync on the other device",
+  "join.step1Text":
+    "Phone: Settings → Sync (cloud folder, WebDAV server, network share, Dropbox or Google Drive). PC: Settings → Sync. The vault is then stored there, encrypted.",
+  "join.step2Title": "Choose the same sync here",
+  "join.step2Text":
+    "Pick the same folder, server or account below. A network share (NAS, SMB) is chosen as “Cloud folder”: type its path in the folder dialog, e.g. \\\\NAS\\share\\Keystead.",
+  "join.step3Title": "Take over the vault and unlock it",
+  "join.step3Text": "Keystead lists the vaults it finds. “Take” brings one to this PC – you unlock it with its master password.",
+  "join.methodTitle": "This PC's sync",
+  "join.methodDesc": "Choose the same way as on your other device. A Keystead server is never involved.",
+  "join.vaultsTitle": "Vaults found",
+  "join.pickFirst": "First choose above how this PC should sync.",
+  "join.waiting":
+    "No vault found yet – Keystead looks again every 20 seconds. Check that the other device syncs into exactly this folder and that the cloud app has downloaded it already.",
+  "join.waitingRemote":
+    "No vault found yet – Keystead looks again every minute. Check that the other device syncs with the same server or account and folder.",
   "welcome.featLocal": "Local & offline",
   "welcome.featLocalDesc": "No Keystead server, no account. Your data stays encrypted with you – a copy in your own cloud only exists if you turn it on.",
   "welcome.featCrypto": "Strong encryption",

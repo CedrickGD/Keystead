@@ -3946,6 +3946,86 @@ mod tests {
         );
     }
 
+    /// A PC with no vault at all (the welcome screen's "Tresor von einem
+    /// anderen Gerät holen"), linked to the folder.
+    fn fresh_pc(dir: &Path, name: &str, cloud: &Path) -> Arc<Core> {
+        let settings = Settings {
+            browser_integration: false,
+            mirror_folder: Some(cloud.to_string_lossy().into_owned()),
+            ..Settings::default()
+        };
+        Core::for_tests(VaultStore::new(dir.join(name)), settings)
+    }
+
+    /// The vault file in the folder, opened as the phone would after a sync.
+    fn phone_syncs(phone: &VaultStore, cloud: &Path, id: &str, password: &str) -> UnlockedVault {
+        fs::copy(cloud.join(format!("{id}.keystead")), phone.vault_path(id)).unwrap();
+        phone.unlock(id, password).unwrap()
+    }
+
+    fn sorted_names(v: &UnlockedVault) -> Vec<String> {
+        let mut names: Vec<String> = v.items().iter().map(|i| i.name.clone()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn fresh_pcs_join_the_phones_vault_and_all_three_converge() {
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = dir.path().join("cloud");
+        fs::create_dir_all(&cloud).unwrap();
+        // The only copy of the vault is on the phone; it syncs into the folder.
+        let phone = VaultStore::new(dir.path().join("phone"));
+        let mut made = phone
+            .create_vault_with_params("Handy", "handy-pw", KdfParams::insecure_for_tests())
+            .unwrap();
+        add_note(&mut made, "WLAN");
+        write_to_folder(&made, &cloud);
+        let id = made.id().to_owned();
+        drop(made);
+
+        // Two fresh PCs: no vault, never unlocked – the periodic scan finds
+        // it, the user takes it and unlocks it with its own password.
+        let pcs = [
+            fresh_pc(dir.path(), "pc-1", &cloud),
+            fresh_pc(dir.path(), "pc-2", &cloud),
+        ];
+        for pc in &pcs {
+            assert!(pc.state().vault.is_none());
+            process_round(pc, Vec::new(), Some(true));
+            let offers = pc.mirror().offers(pc);
+            assert_eq!(offers.len(), 1);
+            assert_eq!(offers[0].vault_id, id);
+            assert_eq!(offers[0].name, "Handy");
+            adopt(pc, &id).unwrap();
+            pc.unlock(&id, "handy-pw").unwrap();
+            run_queued(pc);
+            assert_eq!(names(pc), ["WLAN"]);
+            assert!(pc.mirror().status(pc).last_error.is_none());
+        }
+
+        // PC 1 edits → the folder → PC 2 and the phone.
+        note(&pcs[0], "Vom PC 1");
+        run_queued(&pcs[0]);
+        scan_now(&pcs[1]);
+        assert_eq!(names(&pcs[1]), ["Vom PC 1", "WLAN"]);
+        // PC 2 edits on top of it → PC 1.
+        note(&pcs[1], "Vom PC 2");
+        run_queued(&pcs[1]);
+        scan_now(&pcs[0]);
+        assert_eq!(names(&pcs[0]), ["Vom PC 1", "Vom PC 2", "WLAN"]);
+        // The phone takes the folder's copy, edits and writes it back.
+        let mut on_phone = phone_syncs(&phone, &cloud, &id, "handy-pw");
+        assert_eq!(sorted_names(&on_phone), ["Vom PC 1", "Vom PC 2", "WLAN"]);
+        add_note(&mut on_phone, "Vom Handy");
+        write_to_folder(&on_phone, &cloud);
+        for pc in &pcs {
+            scan_now(pc);
+            assert_eq!(names(pc), ["Vom Handy", "Vom PC 1", "Vom PC 2", "WLAN"]);
+            assert!(sync_conflict::load_records(&pc.data_dir()).is_empty());
+        }
+    }
+
     // -----------------------------------------------------------------
     // Conflicts
     // -----------------------------------------------------------------

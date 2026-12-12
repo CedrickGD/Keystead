@@ -233,6 +233,27 @@ export const de = {
   "welcome.createDesc": "Starte frisch mit einem eigenen Master-Passwort.",
   "welcome.importTitle": "Von VaultX umsteigen",
   "welcome.importDesc": "Neuen Tresor anlegen und Passwörter aus VaultX 1.x, dem Browser oder Bitwarden übernehmen.",
+  "welcome.joinTitle": "Tresor von einem anderen Gerät holen",
+  "welcome.joinDesc": "Dein Tresor ist schon auf dem Handy oder einem anderen PC? Verbinde diesen PC mit demselben Abgleich und übernimm ihn.",
+  "join.title": "Tresor von einem anderen Gerät holen",
+  "join.subtitle":
+    "Beliebig viele Geräte – Handys und PCs – können sich einen Cloud-Ordner, WebDAV-Server oder ein Cloud-Konto teilen. Jedes hält seine Tresore damit abgeglichen.",
+  "join.step1Title": "Am anderen Gerät den Abgleich einrichten",
+  "join.step1Text":
+    "Handy: Einstellungen → Synchronisierung (Cloud-Ordner, WebDAV-Server, Netzwerkfreigabe, Dropbox oder Google Drive). PC: Einstellungen → Synchronisierung. Danach liegt der Tresor verschlüsselt dort.",
+  "join.step2Title": "Hier denselben Abgleich wählen",
+  "join.step2Text":
+    "Unten denselben Ordner, Server oder dasselbe Konto wählen. Eine Netzwerkfreigabe (NAS, SMB) wählst du als „Cloud-Ordner“: im Ordnerdialog den Pfad eingeben, z. B. \\\\NAS\\Freigabe\\Keystead.",
+  "join.step3Title": "Tresor übernehmen und entsperren",
+  "join.step3Text": "Keystead zeigt die gefundenen Tresore. „Übernehmen“ holt einen auf diesen PC – du entsperrst ihn mit seinem Master-Passwort.",
+  "join.methodTitle": "Abgleich dieses PCs",
+  "join.methodDesc": "Wähle denselben Weg wie auf deinem anderen Gerät. Ein Keystead-Server ist nie im Spiel.",
+  "join.vaultsTitle": "Gefundene Tresore",
+  "join.pickFirst": "Wähle zuerst oben, worüber dieser PC abgleichen soll.",
+  "join.waiting":
+    "Noch kein Tresor gefunden – Keystead sieht alle 20 Sekunden nach. Prüfe, ob das andere Gerät in genau diesen Ordner abgleicht und ob die Cloud-App ihn schon heruntergeladen hat.",
+  "join.waitingRemote":
+    "Noch kein Tresor gefunden – Keystead sieht jede Minute nach. Prüfe, ob das andere Gerät mit demselben Server bzw. Konto und Ordner abgleicht.",
   "welcome.featLocal": "Lokal & offline",
   "welcome.featLocalDesc": "Kein Keystead-Server, kein Konto. Deine Daten bleiben verschlüsselt bei dir – eine Kopie in deiner eigenen Cloud gibt es nur, wenn du sie einschaltest.",
   "welcome.featCrypto": "Starke Verschlüsselung",
