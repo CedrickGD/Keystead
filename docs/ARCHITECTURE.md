@@ -4867,10 +4867,18 @@ its key or the master password:
   recipient can use (expiring), or as a DM. Discord is not end-to-end
   encrypted: what the bot shows passes through Discord. The card shows a
   login's notes and up to five custom fields (`BotItem.fields`, hidden ones
-  as spoilers).
-* **New items from Discord (`/neu`):** the bot can add, never change or
+  as spoilers), with buttons: copy the password, a fresh one-time code,
+  share, open the website. Commands and texts are English: `/search`,
+  `/show`, `/share`, `/new`, `/generate`, `/status`, `/help`.
+* **Bot updates:** every publishing build attaches the bot's Docker image
+  to the release as `keystead-discord-linux-amd64.tar.gz` (job `bot` in
+  `build.yml`). On the NAS `crates/keystead-discord/update.sh` (cron, every
+  30 minutes) loads the newest one – checked against the asset's SHA-256
+  from the GitHub API – and restarts the container. Commands are
+  registered on every start; the bot never has to be invited again.
+* **New items from Discord (`/new`):** the bot can add, never change or
   delete. The command's options (type, folder, tags, favourite, TOTP, SSO,
-  custom fields "Name=Wert; …", hidden ones) plus a form (name, user name,
+  custom fields "Name=Value; …", hidden ones) plus a form (name, user name,
   password, websites, notes) become a `BotRequest { version, id,
   created_at, item: BotItem }`, written as
   `<folder>/keystead-discord-inbox/<created_at>-<id>.ksadd`

@@ -7,21 +7,22 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use keystead_core::discord::{self, BotFile, BotItem, BotItemKind};
+use keystead_core::generator::{self, GeneratorOptions};
 use serenity::all::{
-    ActionRowComponent, ButtonStyle, Colour, Command, CommandInteraction, CommandOptionType,
-    ComponentInteraction, ComponentInteractionDataKind, Context, CreateActionRow,
-    CreateAllowedMentions, CreateAutocompleteResponse, CreateButton, CreateCommand,
-    CreateCommandOption, CreateEmbed, CreateEmbedFooter, CreateInputText,
+    ActionRowComponent, ActivityData, ButtonStyle, Colour, Command, CommandInteraction,
+    CommandOptionType, ComponentInteraction, ComponentInteractionDataKind, Context,
+    CreateActionRow, CreateAllowedMentions, CreateAutocompleteResponse, CreateButton,
+    CreateCommand, CreateCommandOption, CreateEmbed, CreateEmbedFooter, CreateInputText,
     CreateInteractionResponse, CreateInteractionResponseFollowup, CreateInteractionResponseMessage,
     CreateMessage, CreateModal, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
     EditInteractionResponse, EventHandler, GuildId, InputTextStyle, Interaction, ModalInteraction,
-    Ready, ResolvedValue, UserId,
+    ReactionType, Ready, ResolvedValue, UserId,
 };
 use tracing::{error, info, warn};
 
 use crate::botfile::{BotSource, Refresh};
 use crate::config::{Config, MAX_SHARE_TTL_HOURS};
-use crate::format::{self, Card, CardFor, TotpView};
+use crate::format::{self, Card, CardFor, Tone, TotpView};
 use crate::newitem::{self, Form, NewOptions};
 use crate::search;
 use crate::shares::{self, Share, ShareDenied, ShareStore};
@@ -29,11 +30,12 @@ use crate::shares::{self, Share, ShareDenied, ShareStore};
 const PICK_ID: &str = "ks:pick";
 const SHARE_PREFIX: &str = "ks:share:";
 const HINT_PREFIX: &str = "ks:hint:";
+const PW_PREFIX: &str = "ks:pw:";
+const TOTP_PREFIX: &str = "ks:totp:";
 const NEW_PREFIX: &str = "ks:new:";
 /// How long the options of a `/neu` wait for its form.
 const PENDING_TTL_MS: i64 = 60 * 60 * 1000;
 const PENDING_MAX: usize = 50;
-const COLOUR: Colour = Colour::new(0x2f6fed);
 
 /// How often the bot file is checked without a command.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(30);
@@ -122,92 +124,95 @@ pub struct Handler {
 
 /// The slash commands.
 pub fn commands() -> Vec<CreateCommand> {
-    let eintrag = |desc: &str| {
-        CreateCommandOption::new(CommandOptionType::String, "eintrag", desc)
+    let item = |desc: &str| {
+        CreateCommandOption::new(CommandOptionType::String, "item", desc)
             .required(true)
             .set_autocomplete(true)
     };
     let text =
         |name: &str, desc: &str| CreateCommandOption::new(CommandOptionType::String, name, desc);
     vec![
-        CreateCommand::new("suche")
-            .description("Logins und Notizen suchen")
+        CreateCommand::new("search")
+            .description("Search your logins and notes")
+            .add_option(text("query", "Name, username, website, folder or tag").required(true)),
+        CreateCommand::new("show")
+            .description("Show an entry (only you can see it)")
+            .add_option(item("The entry")),
+        CreateCommand::new("share")
+            .description("Share a login with someone")
+            .add_option(item("The entry you want to share"))
             .add_option(
-                CreateCommandOption::new(
-                    CommandOptionType::String,
-                    "begriff",
-                    "Name, Benutzername, Webseite, Ordner oder Tag",
-                )
-                .required(true),
-            ),
-        CreateCommand::new("zeige")
-            .description("Einen Eintrag anzeigen (nur für dich sichtbar)")
-            .add_option(eintrag("Der Eintrag")),
-        CreateCommand::new("teilen")
-            .description("Einen Login mit jemandem teilen")
-            .add_option(eintrag("Der Eintrag, den du teilen willst"))
-            .add_option(
-                CreateCommandOption::new(CommandOptionType::User, "empfaenger", "Wer ihn bekommt")
+                CreateCommandOption::new(CommandOptionType::User, "to", "Who gets it")
                     .required(true),
             )
             .add_option(
-                CreateCommandOption::new(CommandOptionType::String, "art", "Wie geteilt wird")
+                text("how", "How it is shared")
                     .required(true)
-                    .add_string_choice("Im Server", "server")
-                    .add_string_choice("Per DM", "dm"),
+                    .add_string_choice("In this server", "server")
+                    .add_string_choice("By DM", "dm"),
             )
             .add_option(
                 CreateCommandOption::new(
                     CommandOptionType::Integer,
-                    "stunden",
-                    "Wie lange die Freigabe im Server gilt (Stunden)",
+                    "hours",
+                    "How long a share in the server stays available (hours)",
                 )
                 .min_int_value(1)
                 .max_int_value(u64::from(MAX_SHARE_TTL_HOURS)),
             ),
-        CreateCommand::new("neu")
-            .description("Neuen Login oder eine Notiz in Keystead anlegen")
+        CreateCommand::new("new")
+            .description("Add a new login or note to Keystead")
             .add_option(
-                CreateCommandOption::new(
-                    CommandOptionType::String,
-                    "typ",
-                    "Was angelegt wird (Standard: Login)",
-                )
-                .add_string_choice("Login", "login")
-                .add_string_choice("Notiz", "note"),
+                text("type", "What to add (default: login)")
+                    .add_string_choice("Login", "login")
+                    .add_string_choice("Note", "note"),
             )
-            .add_option(text(
-                "ordner",
-                "Ordner (wird angelegt, wenn es ihn noch nicht gibt)",
-            ))
-            .add_option(text("tags", "Tags, mit Komma getrennt"))
+            .add_option(text("folder", "Folder (created if it doesn't exist yet)"))
+            .add_option(text("tags", "Tags, separated by commas"))
             .add_option(CreateCommandOption::new(
                 CommandOptionType::Boolean,
-                "favorit",
-                "Als Favorit markieren",
+                "favorite",
+                "Mark as favorite",
             ))
             .add_option(text(
                 "totp",
-                "Schlüssel für Einmalcodes (TOTP) oder otpauth://-Link",
+                "Key for one-time codes (TOTP) or an otpauth:// link",
             ))
             .add_option(text(
-                "sso_anbieter",
-                "Anmeldung über … (z. B. Microsoft, Google)",
+                "sso_provider",
+                "Sign-in with … (e.g. Microsoft, Google)",
             ))
-            .add_option(text("sso_konto", "Konto, mit dem du dich dort anmeldest"))
-            .add_option(text("felder", "Zusätzliche Felder: Name=Wert; Name2=Wert2"))
+            .add_option(text("sso_account", "The account you sign in with there"))
+            .add_option(text("fields", "Extra fields: Name=Value; Name2=Value2"))
             .add_option(text(
-                "geheime_felder",
-                "Verdeckte Felder: Name=Wert; Name2=Wert2",
+                "hidden_fields",
+                "Hidden fields: Name=Value; Name2=Value2",
             )),
-        CreateCommand::new("status").description("Zustand des Keystead-Bots"),
+        CreateCommand::new("generate")
+            .description("Generate a strong password")
+            .add_option(
+                CreateCommandOption::new(
+                    CommandOptionType::Integer,
+                    "length",
+                    "Number of characters (default 20)",
+                )
+                .min_int_value(8)
+                .max_int_value(128),
+            )
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::Boolean,
+                "symbols",
+                "Include symbols (default: yes)",
+            )),
+        CreateCommand::new("status").description("State of the Keystead bot"),
+        CreateCommand::new("help").description("What the Keystead bot can do"),
     ]
 }
 
 fn embed(card: &Card) -> CreateEmbed {
     let mut e = CreateEmbed::new()
         .title(card.title.clone())
-        .colour(COLOUR)
+        .colour(Colour::new(Tone::Info.colour()))
         .footer(CreateEmbedFooter::new(card.footer.clone()));
     if let Some(d) = &card.description {
         e = e.description(d.clone());
@@ -218,7 +223,32 @@ fn embed(card: &Card) -> CreateEmbed {
     e
 }
 
-fn ephemeral(content: impl Into<String>) -> CreateInteractionResponse {
+/// A short answer only the user sees: a coloured line with an icon.
+fn say(tone: Tone, text: impl AsRef<str>) -> CreateInteractionResponse {
+    CreateInteractionResponse::Message(
+        CreateInteractionResponseMessage::new()
+            .embed(
+                CreateEmbed::new()
+                    .description(format::notice(tone, text.as_ref()))
+                    .colour(Colour::new(tone.colour())),
+            )
+            .ephemeral(true)
+            .allowed_mentions(CreateAllowedMentions::new()),
+    )
+}
+
+/// A card only the user sees.
+fn card_response(card: &Card, tone: Tone) -> CreateInteractionResponse {
+    CreateInteractionResponse::Message(
+        CreateInteractionResponseMessage::new()
+            .embed(embed(card).colour(Colour::new(tone.colour())))
+            .ephemeral(true)
+            .allowed_mentions(CreateAllowedMentions::new()),
+    )
+}
+
+/// Plain text only the user sees (a value to copy).
+fn plain(content: impl Into<String>) -> CreateInteractionResponse {
     CreateInteractionResponse::Message(
         CreateInteractionResponseMessage::new()
             .content(content)
@@ -227,20 +257,51 @@ fn ephemeral(content: impl Into<String>) -> CreateInteractionResponse {
     )
 }
 
-/// The owner's item card with the "Teilen" button.
+/// The owner's item card with its buttons: copy the password, a fresh
+/// one-time code, share, open the website.
 fn owner_card_response(item: &BotItem) -> CreateInteractionResponse {
     let card = format::item_card(item, &TotpView::now(&item.totp), CardFor::Owner);
     let mut msg = CreateInteractionResponseMessage::new()
         .embed(embed(&card))
         .ephemeral(true)
         .allowed_mentions(CreateAllowedMentions::new());
-    let custom_id = format!("{HINT_PREFIX}{}", item.id);
-    if custom_id.len() <= 100 {
-        msg = msg.components(vec![CreateActionRow::Buttons(vec![CreateButton::new(
-            custom_id,
-        )
-        .label("Teilen")
-        .style(ButtonStyle::Secondary)])]);
+    let mut buttons = Vec::new();
+    // A custom id holds at most 100 characters.
+    let id_fits = !item.id.is_empty() && item.id.len() <= 80;
+    if id_fits && !item.password.is_empty() {
+        buttons.push(
+            CreateButton::new(format!("{PW_PREFIX}{}", item.id))
+                .label("Copy password")
+                .emoji(ReactionType::Unicode("🔒".into()))
+                .style(ButtonStyle::Primary),
+        );
+    }
+    if id_fits && !item.totp.trim().is_empty() {
+        buttons.push(
+            CreateButton::new(format!("{TOTP_PREFIX}{}", item.id))
+                .label("New code")
+                .emoji(ReactionType::Unicode("⏱️".into()))
+                .style(ButtonStyle::Secondary),
+        );
+    }
+    if id_fits {
+        buttons.push(
+            CreateButton::new(format!("{HINT_PREFIX}{}", item.id))
+                .label("Share")
+                .emoji(ReactionType::Unicode("🤝".into()))
+                .style(ButtonStyle::Secondary),
+        );
+    }
+    let site = item.uris.iter().map(|u| u.trim()).find(|u| {
+        (u.starts_with("https://") || u.starts_with("http://"))
+            && u.len() <= 512
+            && !u.chars().any(char::is_whitespace)
+    });
+    if let Some(url) = site {
+        buttons.push(CreateButton::new_link(url).label("Open website"));
+    }
+    if !buttons.is_empty() {
+        msg = msg.components(vec![CreateActionRow::Buttons(buttons)]);
     }
     CreateInteractionResponse::Message(msg)
 }
@@ -289,6 +350,7 @@ impl EventHandler for Handler {
                 .await
                 .map(|c| (c.len(), "global")),
         };
+        ctx.set_activity(Some(ActivityData::custom("/search · /new · /help")));
         match result {
             Ok((n, scope)) => info!(commands = n, scope, "slash commands registered"),
             Err(e) => error!(error = %e, "registering slash commands failed"),
@@ -336,59 +398,93 @@ impl Handler {
     async fn on_command(&self, ctx: &Context, cmd: &CommandInteraction) {
         info!(command = %cmd.data.name, user = cmd.user.id.get(), "command");
         if !self.is_owner(cmd.user.id) {
-            return self.reply_cmd(ctx, cmd, ephemeral(format::NO_ACCESS)).await;
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Error, format::NO_ACCESS))
+                .await;
         }
         let file = self.state.file();
-        if cmd.data.name == "status" {
-            let active = lock(&self.state.shares).active(now_ms());
-            let text = format::status_text(file.as_deref(), active, self.state.waiting());
-            return self.reply_cmd(ctx, cmd, ephemeral(text)).await;
-        }
-        if cmd.data.name == "neu" {
-            // Works without a bot file: it only writes into the inbox.
-            return self.cmd_new(ctx, cmd).await;
+        // These work without a bot file.
+        match cmd.data.name.as_str() {
+            "status" => {
+                let active = lock(&self.state.shares).active(now_ms());
+                let card = format::status_card(file.as_deref(), active, self.state.waiting());
+                return self
+                    .reply_cmd(ctx, cmd, card_response(&card, Tone::Info))
+                    .await;
+            }
+            "help" => {
+                return self
+                    .reply_cmd(ctx, cmd, card_response(&format::help_card(), Tone::Info))
+                    .await;
+            }
+            "new" => return self.cmd_new(ctx, cmd).await,
+            "generate" => return self.cmd_generate(ctx, cmd).await,
+            _ => {}
         }
         let Some(file) = file else {
-            return self.reply_cmd(ctx, cmd, ephemeral(format::NO_FILE)).await;
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::NO_FILE))
+                .await;
         };
         match cmd.data.name.as_str() {
-            "suche" => self.cmd_search(ctx, cmd, &file).await,
-            "zeige" => {
-                let r = match search::resolve(&file.items, str_opt(cmd, "eintrag").unwrap_or("")) {
+            "search" => self.cmd_search(ctx, cmd, &file).await,
+            "show" => {
+                let r = match search::resolve(&file.items, str_opt(cmd, "item").unwrap_or("")) {
                     Some(item) => owner_card_response(item),
-                    None => ephemeral(format::NOT_FOUND),
+                    None => say(Tone::Warn, format::NOT_FOUND),
                 };
                 self.reply_cmd(ctx, cmd, r).await
             }
-            "teilen" => self.cmd_share(ctx, cmd, &file).await,
+            "share" => self.cmd_share(ctx, cmd, &file).await,
             _ => {}
         }
     }
 
-    /// `/neu`: keeps the options and opens the form for the rest.
+    /// `/generate`: a fresh password, shown only to the owner.
+    async fn cmd_generate(&self, ctx: &Context, cmd: &CommandInteraction) {
+        let symbols = bool_opt(cmd, "symbols").unwrap_or(true);
+        let options = GeneratorOptions {
+            length: int_opt(cmd, "length").map_or(20, |l| l.clamp(8, 128) as u32),
+            symbols,
+            min_symbols: u32::from(symbols),
+            ..Default::default()
+        };
+        let r = match generator::generate(&options) {
+            Ok(password) => plain(format::generated_text(&password)),
+            Err(e) => {
+                error!(error = %e.code(), "generating a password failed");
+                say(Tone::Error, format::ERROR)
+            }
+        };
+        self.reply_cmd(ctx, cmd, r).await
+    }
+
+    /// `/new`: keeps the options and opens the form for the rest.
     async fn cmd_new(&self, ctx: &Context, cmd: &CommandInteraction) {
         let opt = |name: &str| str_opt(cmd, name).unwrap_or("").to_owned();
-        let kind = if str_opt(cmd, "typ") == Some("note") {
+        let kind = if str_opt(cmd, "type") == Some("note") {
             BotItemKind::Note
         } else {
             BotItemKind::Login
         };
         let options = NewOptions {
             kind,
-            folder: opt("ordner"),
+            folder: opt("folder"),
             tags: opt("tags"),
-            favorite: bool_opt(cmd, "favorit").unwrap_or(false),
+            favorite: bool_opt(cmd, "favorite").unwrap_or(false),
             totp: opt("totp"),
-            sso_provider: opt("sso_anbieter"),
-            sso_account: opt("sso_konto"),
-            fields: opt("felder"),
-            hidden_fields: opt("geheime_felder"),
+            sso_provider: opt("sso_provider"),
+            sso_account: opt("sso_account"),
+            fields: opt("fields"),
+            hidden_fields: opt("hidden_fields"),
         };
         let token = match shares::new_share_id() {
             Ok(id) => id,
             Err(e) => {
                 error!(error = %e.code(), "no random form id");
-                return self.reply_cmd(ctx, cmd, ephemeral(format::ERROR)).await;
+                return self
+                    .reply_cmd(ctx, cmd, say(Tone::Error, format::ERROR))
+                    .await;
             }
         };
         {
@@ -415,52 +511,46 @@ impl Handler {
         let short = InputTextStyle::Short;
         let mut rows = vec![input(short, "Name", newitem::F_NAME, true, 200)];
         let title = if kind == BotItemKind::Login {
+            rows.push(input(short, "Username", newitem::F_USERNAME, false, 500));
+            rows.push(input(short, "Password", newitem::F_PASSWORD, false, 1000));
             rows.push(input(
                 short,
-                "Benutzername",
-                newitem::F_USERNAME,
-                false,
-                500,
-            ));
-            rows.push(input(short, "Passwort", newitem::F_PASSWORD, false, 1000));
-            rows.push(input(
-                short,
-                "Webseite(n), mit Leerzeichen getrennt",
+                "Website(s), separated by spaces",
                 newitem::F_URIS,
                 false,
                 1000,
             ));
             rows.push(input(
                 InputTextStyle::Paragraph,
-                "Notizen",
+                "Notes",
                 newitem::F_NOTES,
                 false,
                 4000,
             ));
-            "Neuer Login"
+            "New login"
         } else {
             rows.push(input(
                 InputTextStyle::Paragraph,
-                "Notiz",
+                "Note",
                 newitem::F_NOTES,
                 true,
                 4000,
             ));
-            "Neue Notiz"
+            "New note"
         };
         let modal = CreateModal::new(format!("{NEW_PREFIX}{token}"), title).components(rows);
         self.reply_cmd(ctx, cmd, CreateInteractionResponse::Modal(modal))
             .await
     }
 
-    /// The form of `/neu` was sent: the item goes into the inbox.
+    /// The form of `/new` was sent: the item goes into the inbox.
     async fn on_modal(&self, ctx: &Context, modal: &ModalInteraction) {
         let Some(token) = modal.data.custom_id.strip_prefix(NEW_PREFIX) else {
             return;
         };
         let user = modal.user.id.get();
-        let text = if !self.is_owner(modal.user.id) {
-            format::NO_ACCESS.to_owned()
+        let response = if !self.is_owner(modal.user.id) {
+            say(Tone::Error, format::NO_ACCESS)
         } else {
             let mut form = Form::default();
             let mut is_login = false;
@@ -500,7 +590,7 @@ impl Handler {
                 ..Default::default()
             });
             match newitem::build(&options, &form) {
-                None => format::NEW_NO_NAME.to_owned(),
+                None => say(Tone::Warn, format::NEW_NO_NAME),
                 Some(item) => {
                     let request = discord::new_request(item, now_ms());
                     match discord::write_bot_request(
@@ -510,33 +600,36 @@ impl Handler {
                     ) {
                         Ok(_) => {
                             info!(user, kind = ?options.kind, "new item put into the inbox");
-                            let mut text = format::new_item_saved(&request.item.name);
+                            let mut card = format::new_item_card(&request.item);
                             if options_lost {
-                                text.push_str("\n\n");
-                                text.push_str(format::NEW_OPTIONS_LOST);
+                                card.description = Some(format!(
+                                    "{}\n\n{}",
+                                    card.description.unwrap_or_default(),
+                                    format::notice(Tone::Warn, format::NEW_OPTIONS_LOST)
+                                ));
                             }
-                            text
+                            card_response(&card, Tone::Ok)
                         }
                         Err(e) => {
                             warn!(error = %e.code(), "writing a new item into the inbox failed");
-                            format::NEW_FAILED.to_owned()
+                            say(Tone::Error, format::NEW_FAILED)
                         }
                     }
                 }
             }
         };
-        if let Err(e) = modal.create_response(&ctx.http, ephemeral(text)).await {
+        if let Err(e) = modal.create_response(&ctx.http, response).await {
             warn!(error = %e, "answer to the form failed");
         }
     }
 
     async fn cmd_search(&self, ctx: &Context, cmd: &CommandInteraction, file: &BotFile) {
-        let query = str_opt(cmd, "begriff").unwrap_or("");
+        let query = str_opt(cmd, "query").unwrap_or("");
         let total = search::search(&file.items, query, usize::MAX).len();
         let hits = search::search(&file.items, query, search::MAX_RESULTS);
         let header = format::search_header(query, hits.len(), total);
         if hits.is_empty() {
-            return self.reply_cmd(ctx, cmd, ephemeral(header)).await;
+            return self.reply_cmd(ctx, cmd, say(Tone::Info, header)).await;
         }
         let options: Vec<CreateSelectMenuOption> = hits
             .iter()
@@ -544,15 +637,26 @@ impl Handler {
             .map(|i| {
                 CreateSelectMenuOption::new(format::item_label(i), i.id.clone())
                     .description(format::item_hint(i))
+                    .emoji(ReactionType::Unicode(
+                        match i.kind {
+                            BotItemKind::Login => "🔑",
+                            BotItemKind::Note => "📝",
+                        }
+                        .into(),
+                    ))
             })
             .collect();
         if options.is_empty() {
-            return self.reply_cmd(ctx, cmd, ephemeral(header)).await;
+            return self.reply_cmd(ctx, cmd, say(Tone::Info, header)).await;
         }
         let menu = CreateSelectMenu::new(PICK_ID, CreateSelectMenuKind::String { options })
-            .placeholder("Eintrag auswählen …");
+            .placeholder("Pick an entry …");
         let msg = CreateInteractionResponseMessage::new()
-            .content(header)
+            .embed(
+                CreateEmbed::new()
+                    .description(header)
+                    .colour(Colour::new(Tone::Info.colour())),
+            )
             .ephemeral(true)
             .allowed_mentions(CreateAllowedMentions::new())
             .components(vec![CreateActionRow::SelectMenu(menu)]);
@@ -561,30 +665,36 @@ impl Handler {
     }
 
     async fn cmd_share(&self, ctx: &Context, cmd: &CommandInteraction, file: &BotFile) {
-        let Some(item) = search::resolve(&file.items, str_opt(cmd, "eintrag").unwrap_or("")) else {
-            return self.reply_cmd(ctx, cmd, ephemeral(format::NOT_FOUND)).await;
+        let Some(item) = search::resolve(&file.items, str_opt(cmd, "item").unwrap_or("")) else {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::NOT_FOUND))
+                .await;
         };
         let recipient = cmd.data.options().into_iter().find_map(|o| match o.value {
-            ResolvedValue::User(u, _) if o.name == "empfaenger" => Some((u.id, u.bot)),
+            ResolvedValue::User(u, _) if o.name == "to" => Some((u.id, u.bot)),
             _ => None,
         });
         let Some((recipient, is_bot)) = recipient else {
-            return self.reply_cmd(ctx, cmd, ephemeral(format::ERROR)).await;
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Error, format::ERROR))
+                .await;
         };
         if is_bot {
-            return self.reply_cmd(ctx, cmd, ephemeral(format::NO_BOTS)).await;
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::NO_BOTS))
+                .await;
         }
         let owner = cmd.user.id;
-        if str_opt(cmd, "art") == Some("dm") {
+        if str_opt(cmd, "how") == Some("dm") {
             return self.share_dm(ctx, cmd, item, owner, recipient).await;
         }
         if cmd.guild_id.is_none() {
             return self
-                .reply_cmd(ctx, cmd, ephemeral(format::SERVER_ONLY))
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::SERVER_ONLY))
                 .await;
         }
 
-        let hours = int_opt(cmd, "stunden")
+        let hours = int_opt(cmd, "hours")
             .map(|h| h.clamp(1, i64::from(MAX_SHARE_TTL_HOURS)))
             .unwrap_or(i64::from(self.state.config.share_ttl_hours));
         let now = now_ms();
@@ -593,7 +703,9 @@ impl Handler {
             Ok(id) => id,
             Err(e) => {
                 error!(error = %e.code(), "no random share id");
-                return self.reply_cmd(ctx, cmd, ephemeral(format::ERROR)).await;
+                return self
+                    .reply_cmd(ctx, cmd, say(Tone::Error, format::ERROR))
+                    .await;
             }
         };
         lock(&self.state.shares).insert(
@@ -619,7 +731,8 @@ impl Handler {
             .components(vec![CreateActionRow::Buttons(vec![CreateButton::new(
                 format!("{SHARE_PREFIX}{share_id}"),
             )
-            .label("Login anzeigen")
+            .label("Show login")
+            .emoji(ReactionType::Unicode("🔑".into()))
             .style(ButtonStyle::Primary)])]);
         if let Err(e) = cmd
             .create_response(&ctx.http, CreateInteractionResponse::Message(msg))
@@ -635,10 +748,9 @@ impl Handler {
             "server share created"
         );
         let confirm = CreateInteractionResponseFollowup::new()
-            .content(format::share_confirm_server(
-                recipient.get(),
-                &item.name,
-                expires_at,
+            .content(format::notice(
+                Tone::Ok,
+                &format::share_confirm_server(recipient.get(), &item.name, expires_at),
             ))
             .ephemeral(true)
             .allowed_mentions(CreateAllowedMentions::new());
@@ -675,11 +787,14 @@ impl Handler {
                     recipient = recipient.get(),
                     "dm share sent"
                 );
-                format::share_confirm_dm(recipient.get(), &item.name)
+                format::notice(
+                    Tone::Ok,
+                    &format::share_confirm_dm(recipient.get(), &item.name),
+                )
             }
             Err(e) => {
                 warn!(recipient = recipient.get(), error = %e, "dm share failed");
-                format::DM_FAILED.to_owned()
+                format::notice(Tone::Warn, format::DM_FAILED)
             }
         };
         let edit = EditInteractionResponse::new()
@@ -718,11 +833,13 @@ impl Handler {
         }
         if !self.is_owner(comp.user.id) {
             return self
-                .reply_comp(ctx, comp, ephemeral(format::NO_ACCESS))
+                .reply_comp(ctx, comp, say(Tone::Error, format::NO_ACCESS))
                 .await;
         }
         let Some(file) = self.state.file() else {
-            return self.reply_comp(ctx, comp, ephemeral(format::NO_FILE)).await;
+            return self
+                .reply_comp(ctx, comp, say(Tone::Warn, format::NO_FILE))
+                .await;
         };
         let find = |item_id: &str| file.items.iter().find(|i| i.id == item_id);
         let response = if id == PICK_ID {
@@ -732,12 +849,30 @@ impl Handler {
             };
             match picked.and_then(|v| find(v)) {
                 Some(item) => owner_card_response(item),
-                None => ephemeral(format::ITEM_GONE),
+                None => say(Tone::Warn, format::ITEM_GONE),
             }
         } else if let Some(item_id) = id.strip_prefix(HINT_PREFIX) {
             match find(item_id) {
-                Some(item) => ephemeral(format::share_hint(&item.name)),
-                None => ephemeral(format::ITEM_GONE),
+                Some(item) => say(Tone::Info, format::share_hint(&item.name)),
+                None => say(Tone::Warn, format::ITEM_GONE),
+            }
+        } else if let Some(item_id) = id.strip_prefix(PW_PREFIX) {
+            match find(item_id) {
+                Some(item) if !item.password.is_empty() => {
+                    plain(format::copy_block(&item.password))
+                }
+                Some(_) => say(Tone::Info, format::NO_PASSWORD),
+                None => say(Tone::Warn, format::ITEM_GONE),
+            }
+        } else if let Some(item_id) = id.strip_prefix(TOTP_PREFIX) {
+            match find(item_id).map(|item| TotpView::now(&item.totp)) {
+                Some(TotpView::Code(code)) => plain(format!(
+                    "{}expires in {} s",
+                    format::copy_block(&code.code),
+                    code.remaining
+                )),
+                Some(_) => say(Tone::Info, format::NO_TOTP),
+                None => say(Tone::Warn, format::ITEM_GONE),
             }
         } else {
             return;
@@ -759,7 +894,7 @@ impl Handler {
                     ShareDenied::Expired => format::SHARE_EXPIRED,
                     ShareDenied::Unknown => format::SHARE_UNKNOWN,
                 };
-                return self.reply_comp(ctx, comp, ephemeral(text)).await;
+                return self.reply_comp(ctx, comp, say(Tone::Warn, text)).await;
             }
         };
         let item = self
@@ -768,17 +903,13 @@ impl Handler {
             .and_then(|f| f.items.iter().find(|i| i.id == share.item_id).cloned());
         let Some(item) = item else {
             return self
-                .reply_comp(ctx, comp, ephemeral(format::ITEM_GONE))
+                .reply_comp(ctx, comp, say(Tone::Warn, format::ITEM_GONE))
                 .await;
         };
         info!(owner = share.owner_id, recipient = user, "share opened");
         let card = format::item_card(&item, &TotpView::now(&item.totp), CardFor::Recipient);
         let msg = CreateInteractionResponseMessage::new()
-            .content(format!(
-                "Von <@{}> geteilt, gültig bis {}.",
-                share.owner_id,
-                format::discord_time(share.expires_at, 'f')
-            ))
+            .content(format::share_opened(share.owner_id, share.expires_at))
             .embed(embed(&card))
             .ephemeral(true)
             .allowed_mentions(CreateAllowedMentions::new());

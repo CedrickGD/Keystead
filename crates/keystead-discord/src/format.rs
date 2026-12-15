@@ -21,25 +21,66 @@ const FIELD_NAME_MAX: usize = 64;
 const FIELD_VALUE_MAX: usize = 200;
 /// Custom fields shown on a card; the rest is counted.
 const FIELDS_SHOWN: usize = 5;
+const TAGS_MAX: usize = 200;
+/// A value shown for copying (message content limit is 2000).
+const COPY_MAX: usize = 1800;
 /// Labels of select options and autocomplete choices.
 pub const LABEL_MAX: usize = 100;
 
-pub const NO_ACCESS: &str = "Kein Zugriff.";
-pub const NOT_FOR_YOU: &str = "Das ist nicht für dich.";
-pub const SHARE_EXPIRED: &str = "Diese Freigabe ist abgelaufen.";
-pub const SHARE_UNKNOWN: &str =
-    "Diese Freigabe ist abgelaufen (oder der Bot wurde inzwischen neu gestartet).";
-pub const ITEM_GONE: &str = "Dieser Eintrag ist nicht mehr freigegeben.";
+pub const NO_ACCESS: &str = "This bot is private. You don't have access.";
+pub const NOT_FOR_YOU: &str = "This share isn't for you.";
+pub const SHARE_EXPIRED: &str = "This share has expired.";
+pub const SHARE_UNKNOWN: &str = "This share has expired (or the bot was restarted since).";
+pub const ITEM_GONE: &str = "This entry is no longer shared with the bot.";
 pub const NO_FILE: &str =
-    "Die Bot-Datei konnte noch nicht gelesen werden. Prüfe in Keystead den Ordner des Discord-Bots und den Schlüssel.";
-pub const NOT_FOUND: &str = "Kein passender Eintrag gefunden.";
-pub const SERVER_ONLY: &str = "„Im Server“ geht nur in einem Server-Kanal. Nimm „Per DM“.";
-pub const NO_BOTS: &str = "An Bots kann nichts geteilt werden.";
-pub const DM_FAILED: &str = "Die DM konnte nicht zugestellt werden (der Empfänger erlaubt vermutlich keine DMs von Server-Mitgliedern). Teile den Eintrag stattdessen „Im Server“.";
-pub const NEW_NO_NAME: &str = "Ohne Namen kann nichts angelegt werden.";
-pub const NEW_FAILED: &str = "Der Eintrag konnte nicht abgelegt werden (der Eingangsordner des Bots ist nicht beschreibbar). Es wurde nichts gespeichert.";
-pub const NEW_OPTIONS_LOST: &str = "Hinweis: Der Bot wurde zwischendurch neu gestartet – die Zusatzangaben aus dem Befehl (Ordner, Tags, TOTP, Felder …) fehlen und müssen in Keystead nachgetragen werden.";
-pub const ERROR: &str = "Da ist etwas schiefgegangen. Bitte versuche es noch einmal.";
+    "The bot file could not be read yet. Check the Discord bot folder and key in Keystead.";
+pub const NOT_FOUND: &str = "No matching entry found.";
+pub const SERVER_ONLY: &str =
+    "“In this server” only works in a server channel. Use “By DM” instead.";
+pub const NO_BOTS: &str = "You can't share with a bot.";
+pub const DM_FAILED: &str = "The DM could not be delivered (the recipient probably doesn't allow DMs from server members). Share it “In this server” instead.";
+pub const NEW_NO_NAME: &str = "An entry needs a name. Nothing was saved.";
+pub const NEW_FAILED: &str =
+    "The entry could not be stored (the bot's inbox folder is not writable). Nothing was saved.";
+pub const NEW_OPTIONS_LOST: &str = "The bot was restarted while the form was open, so the extras from the command (folder, tags, TOTP, fields …) are missing. Add them in Keystead.";
+pub const NO_PASSWORD: &str = "This entry has no password.";
+pub const NO_TOTP: &str = "This entry has no valid one-time code key.";
+pub const ERROR: &str = "Something went wrong. Please try again.";
+
+/// How an answer is coloured and marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Ok,
+    Info,
+    Warn,
+    Error,
+}
+
+impl Tone {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Tone::Ok => "✅",
+            Tone::Info => "ℹ️",
+            Tone::Warn => "⚠️",
+            Tone::Error => "⛔",
+        }
+    }
+
+    /// Embed colour (RGB).
+    pub fn colour(self) -> u32 {
+        match self {
+            Tone::Ok => 0x2e_a0_43,
+            Tone::Info => 0x2f_6f_ed,
+            Tone::Warn => 0xd2_99_22,
+            Tone::Error => 0xda_36_33,
+        }
+    }
+}
+
+/// A short answer: icon and text.
+pub fn notice(tone: Tone, text: &str) -> String {
+    format!("{} {text}", tone.icon())
+}
 
 /// Length in UTF-16 units.
 /// Bot permissions in the invite link: Send Messages (2048). Everything the
@@ -214,7 +255,7 @@ fn field(name: &str, value: String, inline: bool) -> Field {
     }
 }
 
-/// "Anmeldung über Microsoft · konto · Organisation" (escaped), if any.
+/// "Sign-in with Microsoft · account · organisation" (escaped), if any.
 pub fn sso_line(item: &BotItem) -> Option<String> {
     let sso = item.sso.as_ref()?;
     let parts: Vec<&str> = [&sso.provider, &sso.account, &sso.organization]
@@ -226,9 +267,9 @@ pub fn sso_line(item: &BotItem) -> Option<String> {
         return None;
     }
     let text = if sso.provider.trim().is_empty() {
-        format!("Anmeldung über SSO · {}", parts.join(" · "))
+        format!("Sign-in with SSO · {}", parts.join(" · "))
     } else {
-        format!("Anmeldung über {}", parts.join(" · "))
+        format!("Sign-in with {}", parts.join(" · "))
     };
     Some(escape_max(&text, SSO_MAX))
 }
@@ -236,7 +277,7 @@ pub fn sso_line(item: &BotItem) -> Option<String> {
 /// Where a card is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardFor {
-    /// The owner (`/zeige`, `/suche`): with folder.
+    /// The owner (`/show`, `/search`): with folder and tags.
     Owner,
     /// A share recipient: without the owner's folder.
     Recipient,
@@ -246,66 +287,70 @@ pub enum CardFor {
 pub fn item_card(item: &BotItem, totp: &TotpView, target: CardFor) -> Card {
     let mut fields = Vec::new();
     if target == CardFor::Owner && !item.folder.trim().is_empty() {
-        fields.push(field("Ordner", escape_max(&item.folder, FOLDER_MAX), true));
+        fields.push(field(
+            "📁 Folder",
+            escape_max(&item.folder, FOLDER_MAX),
+            true,
+        ));
     }
     if !item.username.is_empty() {
         fields.push(field(
-            "Benutzername",
+            "👤 Username",
             escape_max(&item.username, USERNAME_MAX),
             true,
         ));
     }
     if item.kind == BotItemKind::Login {
         let pw = if item.password.is_empty() {
-            "*(leer)*".to_owned()
+            "*(empty)*".to_owned()
         } else {
             spoiler(&item.password, PASSWORD_MAX)
         };
-        fields.push(field("Passwort", pw, false));
+        fields.push(field("🔒 Password", pw, false));
     }
     match totp {
         TotpView::None => {}
         TotpView::Code(code) => fields.push(field(
-            "Einmalcode (TOTP)",
+            "⏱️ One-time code",
             format!(
-                "{} · noch {} s gültig",
+                "{} · expires in {} s",
                 spoiler(&code.code, 64),
                 code.remaining
             ),
             false,
         )),
         TotpView::Invalid => fields.push(field(
-            "Einmalcode (TOTP)",
-            "*Der gespeicherte TOTP-Schlüssel ist ungültig.*".to_owned(),
+            "⏱️ One-time code",
+            "*The stored TOTP key is invalid.*".to_owned(),
             false,
         )),
     }
     if let Some(sso) = sso_line(item) {
-        fields.push(field("Anmeldung", sso, false));
+        fields.push(field("🪪 Sign-in", sso, false));
     }
     if !item.uris.is_empty() {
         let name = if item.uris.len() == 1 {
-            "Webseite"
+            "🌐 Website"
         } else {
-            "Webseiten"
+            "🌐 Websites"
         };
         fields.push(field(name, urls_text(&item.uris, URLS_MAX), false));
     }
     if item.kind == BotItemKind::Login && !item.notes.trim().is_empty() {
         fields.push(field(
-            "Notizen",
+            "🗒️ Notes",
             spoiler(item.notes.trim(), LOGIN_NOTES_MAX),
             false,
         ));
     }
     for f in item.fields.iter().take(FIELDS_SHOWN) {
         let name = if f.name.trim().is_empty() {
-            "Feld".to_owned()
+            "Field".to_owned()
         } else {
             truncate(f.name.trim(), FIELD_NAME_MAX)
         };
         let value = if f.value.is_empty() {
-            "*(leer)*".to_owned()
+            "*(empty)*".to_owned()
         } else if f.hidden {
             spoiler(&f.value, FIELD_VALUE_MAX)
         } else {
@@ -315,24 +360,36 @@ pub fn item_card(item: &BotItem, totp: &TotpView, target: CardFor) -> Card {
     }
     if item.fields.len() > FIELDS_SHOWN {
         fields.push(field(
-            "Weitere Felder",
-            format!("{} weitere in Keystead", item.fields.len() - FIELDS_SHOWN),
+            "More fields",
+            format!("{} more in Keystead", item.fields.len() - FIELDS_SHOWN),
             false,
         ));
     }
     let description = (item.kind == BotItemKind::Note && !item.notes.trim().is_empty())
         .then(|| spoiler(&item.notes, NOTES_MAX));
-    let title = if item.name.trim().is_empty() {
-        "(ohne Namen)".to_owned()
-    } else {
-        // Embed titles render little markdown; keep the name readable.
-        truncate(item.name.trim(), TITLE_MAX)
+    if target == CardFor::Owner && !item.tags.is_empty() {
+        fields.push(field(
+            "🏷️ Tags",
+            escape_max(&item.tags.join(", "), TAGS_MAX),
+            false,
+        ));
+    }
+    let icon = match item.kind {
+        BotItemKind::Login => "🔑",
+        BotItemKind::Note => "📝",
     };
+    let star = if target == CardFor::Owner && item.favorite {
+        " ⭐"
+    } else {
+        ""
+    };
+    // Embed titles render little markdown; keep the name readable.
+    let title = format!("{icon} {}{star}", item_label_max(item, TITLE_MAX - 8));
     Card {
         title,
         description,
         fields,
-        footer: "Keystead · Geheimes ist verdeckt – zum Anzeigen antippen".to_owned(),
+        footer: "Keystead · hidden values: tap to reveal".to_owned(),
     }
 }
 
@@ -344,7 +401,7 @@ pub fn share_announcement(
     expires_at: i64,
 ) -> String {
     format!(
-        "<@{recipient_id}>, <@{owner_id}> hat dir „{}“ geteilt.\nGültig bis {}.",
+        "🔑 <@{recipient_id}>, <@{owner_id}> shared **{}** with you.\nAvailable until {}.",
         escape_max(item_name, LABEL_MAX),
         discord_time(expires_at, 'f'),
     )
@@ -353,7 +410,7 @@ pub fn share_announcement(
 /// The header of a share sent by DM.
 pub fn share_dm_text(owner_id: u64, item_name: &str) -> String {
     format!(
-        "<@{owner_id}> hat dir „{}“ geteilt. Bitte speichere die Daten an einem sicheren Ort und lösche diese Nachricht danach.",
+        "🔑 <@{owner_id}> shared **{}** with you. Store it somewhere safe and delete this message afterwards.",
         escape_max(item_name, LABEL_MAX)
     )
 }
@@ -361,7 +418,7 @@ pub fn share_dm_text(owner_id: u64, item_name: &str) -> String {
 /// The owner's confirmation of a server share.
 pub fn share_confirm_server(recipient_id: u64, item_name: &str, expires_at: i64) -> String {
     format!(
-        "„{}“ ist für <@{recipient_id}> freigegeben – bis {} ({}). Freigaben liegen nur im Speicher des Bots und verfallen auch, wenn er neu startet.",
+        "**{}** is shared with <@{recipient_id}> until {} ({}). Shares live only in the bot's memory and also end when it restarts.",
         escape_max(item_name, LABEL_MAX),
         discord_time(expires_at, 'f'),
         discord_time(expires_at, 'R'),
@@ -371,17 +428,36 @@ pub fn share_confirm_server(recipient_id: u64, item_name: &str, expires_at: i64)
 /// The owner's confirmation of a DM share.
 pub fn share_confirm_dm(recipient_id: u64, item_name: &str) -> String {
     format!(
-        "„{}“ wurde <@{recipient_id}> per DM geschickt.",
+        "**{}** was sent to <@{recipient_id}> by DM.",
         escape_max(item_name, LABEL_MAX)
     )
 }
 
-/// The answer of the item card's "Teilen" button.
+/// The answer of the item card's "Share" button.
 pub fn share_hint(item_name: &str) -> String {
     format!(
-        "Zum Teilen: `/teilen` mit Eintrag „{}“, Empfänger und Art („Im Server“ oder „Per DM“).",
+        "To share it, use `/share` with the entry **{}**, the recipient and how: “In this server” or “By DM”.",
         escape_max(item_name, LABEL_MAX)
     )
+}
+
+/// The header of a shared login the recipient opened.
+pub fn share_opened(owner_id: u64, expires_at: i64) -> String {
+    format!(
+        "Shared by <@{owner_id}>, available until {}.",
+        discord_time(expires_at, 'f')
+    )
+}
+
+/// A secret for copying: a code block (the app's copy button takes it
+/// as is); a value with a backtick cannot be fenced safely and comes as a
+/// spoiler instead.
+pub fn copy_block(value: &str) -> String {
+    if value.contains('`') || utf16_len(value) > COPY_MAX {
+        spoiler(value, COPY_MAX)
+    } else {
+        format!("```\n{value}\n```")
+    }
 }
 
 /// `<t:…:style>` – Discord shows the time in the viewer's time zone.
@@ -389,54 +465,175 @@ pub fn discord_time(unix_ms: i64, style: char) -> String {
     format!("<t:{}:{style}>", unix_ms.div_euclid(1000))
 }
 
-/// The `/status` answer.
-pub fn status_text(file: Option<&BotFile>, active_shares: usize, waiting: usize) -> String {
-    let mut text = match file {
-        None => format!("{NO_FILE}\nAktive Freigaben: {active_shares}"),
-        Some(f) => format!(
-            "**Tresor:** {}\n**Einträge für Discord:** {}\n**Datei geschrieben:** {} ({})\n**Aktive Freigaben:** {}",
-            escape_max(&f.vault_name, LABEL_MAX),
-            f.items.len(),
-            discord_time(f.exported_at, 'f'),
-            discord_time(f.exported_at, 'R'),
-            active_shares,
-        ),
-    };
-    if waiting > 0 {
-        text.push_str(&format!(
-            "\n**Neu angelegt, wartet auf Keystead am PC:** {waiting}"
-        ));
+fn plain_card(title: &str, description: Option<String>, fields: Vec<Field>) -> Card {
+    Card {
+        title: title.to_owned(),
+        description,
+        fields,
+        footer: "Keystead".to_owned(),
     }
-    text
 }
 
-/// The answer after `/neu` took an item.
-pub fn new_item_saved(name: &str) -> String {
-    format!(
-        "„{}“ ist abgelegt. Der Eintrag erscheint in Keystead, sobald die App am PC geöffnet und entsperrt ist – kurz danach findest du ihn auch hier.",
-        escape_max(name.trim(), LABEL_MAX)
+/// The `/status` answer.
+pub fn status_card(file: Option<&BotFile>, active_shares: usize, waiting: usize) -> Card {
+    let mut fields = Vec::new();
+    let mut description = None;
+    match file {
+        None => description = Some(notice(Tone::Warn, NO_FILE)),
+        Some(f) => {
+            fields.push(field(
+                "🗄️ Vault",
+                escape_max(&f.vault_name, LABEL_MAX),
+                true,
+            ));
+            fields.push(field("🔑 Entries", f.items.len().to_string(), true));
+            fields.push(field(
+                "🔄 Last update from Keystead",
+                format!(
+                    "{} ({})",
+                    discord_time(f.exported_at, 'f'),
+                    discord_time(f.exported_at, 'R')
+                ),
+                false,
+            ));
+        }
+    }
+    fields.push(field("🤝 Active shares", active_shares.to_string(), true));
+    fields.push(field(
+        "📥 Waiting for Keystead",
+        if waiting == 0 {
+            "nothing".to_owned()
+        } else {
+            format!("{waiting} new – open Keystead on your PC")
+        },
+        true,
+    ));
+    plain_card("Keystead bot", description, fields)
+}
+
+/// The `/help` answer.
+pub fn help_card() -> Card {
+    let line = |cmd: &str, what: &str| format!("`{cmd}` – {what}");
+    let text = [
+        line("/search", "find logins and notes, pick one from the list"),
+        line("/show", "open one entry (suggests names while you type)"),
+        line("/new", "add a login or note to Keystead"),
+        line("/share", "give a login to someone: in this server or by DM"),
+        line("/generate", "make a strong password"),
+        line("/status", "vault, entries, shares, what is waiting"),
+    ]
+    .join("\n");
+    plain_card(
+        "Keystead bot",
+        Some(format!(
+            "{text}\n\nEverything I answer is visible only to you. Passwords, codes and notes are hidden until you tap them."
+        )),
+        Vec::new(),
     )
 }
 
-/// The text above the result list of `/suche`.
+/// The answer after `/new` took an item. Shows no secret.
+pub fn new_item_card(item: &BotItem) -> Card {
+    let mut fields = Vec::new();
+    let kind = match item.kind {
+        BotItemKind::Login => "Login",
+        BotItemKind::Note => "Note",
+    };
+    fields.push(field("Type", kind.to_owned(), true));
+    if !item.folder.is_empty() {
+        fields.push(field(
+            "📁 Folder",
+            escape_max(&item.folder, FOLDER_MAX),
+            true,
+        ));
+    }
+    if !item.username.is_empty() {
+        fields.push(field(
+            "👤 Username",
+            escape_max(&item.username, USERNAME_MAX),
+            true,
+        ));
+    }
+    if item.kind == BotItemKind::Login {
+        let pw = if item.password.is_empty() {
+            "none"
+        } else {
+            "set"
+        };
+        fields.push(field("🔒 Password", pw.to_owned(), true));
+    }
+    if !item.totp.is_empty() {
+        fields.push(field("⏱️ One-time code", "set".to_owned(), true));
+    }
+    if let Some(sso) = sso_line(item) {
+        fields.push(field("🪪 Sign-in", sso, false));
+    }
+    if !item.uris.is_empty() {
+        fields.push(field("🌐 Websites", urls_text(&item.uris, 300), false));
+    }
+    if !item.tags.is_empty() {
+        fields.push(field(
+            "🏷️ Tags",
+            escape_max(&item.tags.join(", "), TAGS_MAX),
+            false,
+        ));
+    }
+    let mut extras = Vec::new();
+    if !item.notes.is_empty() {
+        extras.push("notes".to_owned());
+    }
+    if !item.fields.is_empty() {
+        extras.push(format!("{} extra field(s)", item.fields.len()));
+    }
+    if item.favorite {
+        extras.push("favorite".to_owned());
+    }
+    if !extras.is_empty() {
+        fields.push(field("Also saved", extras.join(", "), false));
+    }
+    Card {
+        title: format!("✅ Saved: {}", item_label_max(item, TITLE_MAX - 12)),
+        description: Some(
+            "It shows up in Keystead as soon as the app on your PC is open and unlocked – and here shortly after."
+                .to_owned(),
+        ),
+        fields,
+        footer: "Keystead".to_owned(),
+    }
+}
+
+/// The answer of `/generate`.
+pub fn generated_text(password: &str) -> String {
+    format!(
+        "🎲 Here is a fresh password ({} characters):\n{}",
+        password.chars().count(),
+        copy_block(password)
+    )
+}
+
+/// The text above the result list of `/search`.
 pub fn search_header(query: &str, shown: usize, total: usize) -> String {
     let q = escape_max(query.trim(), LABEL_MAX);
     match (shown, total) {
-        (0, _) => format!("Nichts gefunden für „{q}“."),
-        (1, 1) => format!("1 Treffer für „{q}“:"),
-        (s, t) if s == t => format!("{t} Treffer für „{q}“:"),
-        (s, t) => format!("{t} Treffer für „{q}“, die besten {s}:"),
+        (0, _) => format!("🔍 No results for **{q}**."),
+        (1, 1) => format!("🔍 1 result for **{q}**:"),
+        (s, t) if s == t => format!("🔍 {t} results for **{q}**:"),
+        (s, t) => format!("🔍 {t} results for **{q}**, showing the best {s}:"),
     }
+}
+
+fn item_label_max(item: &BotItem, max: usize) -> String {
+    let name = if item.name.trim().is_empty() {
+        "(no name)"
+    } else {
+        item.name.trim()
+    };
+    truncate(name, max)
 }
 
 /// Label of an item in a select menu or autocomplete list (plain text).
 pub fn item_label(item: &BotItem) -> String {
-    let name = if item.name.trim().is_empty() {
-        "(ohne Namen)"
-    } else {
-        item.name.trim()
-    };
-    truncate(name, LABEL_MAX)
+    item_label_max(item, LABEL_MAX)
 }
 
 /// Second line of a select option: username, folder or kind.
@@ -446,18 +643,18 @@ pub fn item_hint(item: &BotItem) -> String {
         parts.push(item.username.trim().to_owned());
     }
     if !item.folder.trim().is_empty() {
-        parts.push(format!("Ordner: {}", item.folder.trim()));
+        parts.push(format!("Folder: {}", item.folder.trim()));
     }
     if parts.is_empty() {
         parts.push(match item.kind {
             BotItemKind::Login => "Login".to_owned(),
-            BotItemKind::Note => "Notiz".to_owned(),
+            BotItemKind::Note => "Note".to_owned(),
         });
     }
     truncate(&parts.join(" · "), LABEL_MAX)
 }
 
-/// Name of an autocomplete choice: "Name · Benutzername".
+/// Name of an autocomplete choice: "Name · username".
 pub fn choice_label(item: &BotItem) -> String {
     let name = item_label(item);
     if item.username.trim().is_empty() {
@@ -527,32 +724,32 @@ mod tests {
             remaining: 17,
         });
         let card = item_card(&item, &totp, CardFor::Owner);
-        assert_eq!(card.title, "Netflix");
+        assert_eq!(card.title, "🔑 Netflix");
         let get = |n: &str| {
             card.fields
                 .iter()
                 .find(|f| f.name == n)
                 .map(|f| f.value.clone())
         };
-        assert_eq!(get("Ordner").unwrap(), "Streaming");
-        assert_eq!(get("Benutzername").unwrap(), "max\\_mustermann");
-        assert_eq!(get("Passwort").unwrap(), "||a\\|b\\|\\|c\\`d\\\\e||");
+        assert_eq!(get("📁 Folder").unwrap(), "Streaming");
+        assert_eq!(get("👤 Username").unwrap(), "max\\_mustermann");
+        assert_eq!(get("🔒 Password").unwrap(), "||a\\|b\\|\\|c\\`d\\\\e||");
         assert_eq!(
-            get("Einmalcode (TOTP)").unwrap(),
-            "||123456|| · noch 17 s gültig"
+            get("⏱️ One-time code").unwrap(),
+            "||123456|| · expires in 17 s"
         );
         assert_eq!(
-            get("Anmeldung").unwrap(),
-            "Anmeldung über Microsoft · max\\@firma\\.de · Firma GmbH"
+            get("🪪 Sign-in").unwrap(),
+            "Sign\\-in with Microsoft · max\\@firma\\.de · Firma GmbH"
         );
-        assert_eq!(get("Webseite").unwrap(), "https://netflix.com/login");
+        assert_eq!(get("🌐 Website").unwrap(), "https://netflix.com/login");
         assert!(card.description.is_none());
 
         let rec = item_card(&item, &TotpView::None, CardFor::Recipient);
         assert!(rec
             .fields
             .iter()
-            .all(|f| f.name != "Ordner" && !f.name.contains("TOTP")));
+            .all(|f| !f.name.contains("Folder") && !f.name.contains("One-time")));
     }
 
     #[test]
@@ -578,12 +775,12 @@ mod tests {
         assert!(utf16_len(desc) <= NOTES_MAX);
         assert!(utf16_len(&card.title) <= TITLE_MAX);
         assert!(card.fields.iter().all(|f| utf16_len(&f.value) <= 1024));
-        assert!(card.fields.iter().all(|f| f.name != "Passwort"));
+        assert!(card.fields.iter().all(|f| !f.name.contains("Password")));
         assert!(card.text_len() <= 6000, "{}", card.text_len());
         let urls = &card
             .fields
             .iter()
-            .find(|f| f.name == "Webseiten")
+            .find(|f| f.name == "🌐 Websites")
             .unwrap()
             .value;
         assert!(urls.ends_with('…'));
@@ -613,9 +810,9 @@ mod tests {
         assert!(card.text_len() <= 6000, "{}", card.text_len());
         assert!(card.fields.iter().all(|f| utf16_len(&f.value) <= 1024));
         assert!(card.fields.len() <= 25);
-        let notes = card.fields.iter().find(|f| f.name == "Notizen").unwrap();
+        let notes = card.fields.iter().find(|f| f.name == "🗒️ Notes").unwrap();
         assert!(notes.value.starts_with("||") && notes.value.ends_with("||"));
-        assert_eq!(card.fields.last().unwrap().value, "7 weitere in Keystead");
+        assert!(card.fields.iter().any(|f| f.value == "7 more in Keystead"));
     }
 
     #[test]
@@ -642,7 +839,35 @@ mod tests {
         };
         assert_eq!(value("Kundennummer").unwrap(), escape("12_34"));
         assert_eq!(value("PIN").unwrap(), "||4711||");
-        assert!(value("Weitere Felder").is_none());
+        assert!(value("More fields").is_none());
+    }
+
+    #[test]
+    fn new_item_card_shows_no_secret() {
+        let mut item = login();
+        item.totp = "JBSWY3DPEHPK3PXP".into();
+        item.notes = "geheime notiz".into();
+        item.tags = vec!["Abo".into()];
+        item.favorite = true;
+        item.fields = vec![keystead_core::discord::BotField {
+            name: "PIN".into(),
+            value: "4711".into(),
+            hidden: true,
+        }];
+        let card = new_item_card(&item);
+        let all = format!("{card:?}");
+        assert_eq!(card.title, "✅ Saved: Netflix");
+        for secret in ["a|b", "JBSWY", "geheime", "4711"] {
+            assert!(!all.contains(secret), "{secret}");
+        }
+        assert!(all.contains("notes, 1 extra field(s), favorite"));
+        assert!(card.text_len() <= 6000);
+
+        let mut owner = item.clone();
+        owner.tags = vec!["Abo".into(), "Film".into()];
+        let card = item_card(&owner, &TotpView::None, CardFor::Owner);
+        assert_eq!(card.title, "🔑 Netflix ⭐");
+        assert!(card.fields.iter().any(|f| f.value == escape("Abo, Film")));
     }
 
     #[test]
@@ -660,31 +885,43 @@ mod tests {
         let a = share_announcement(1, 2, "Net*flix", 3_600_000);
         assert_eq!(
             a,
-            "<@2>, <@1> hat dir „Net\\*flix“ geteilt.\nGültig bis <t:3600:f>."
+            "🔑 <@2>, <@1> shared **Net\\*flix** with you.\nAvailable until <t:3600:f>."
         );
         assert!(share_confirm_server(2, "x", 0).contains("<@2>"));
-        assert!(share_confirm_dm(2, "x").contains("per DM"));
-        assert!(share_dm_text(1, "x").starts_with("<@1> hat dir „x“ geteilt."));
-        assert!(share_hint("x").contains("/teilen"));
-        assert_eq!(search_header("net", 0, 0), "Nichts gefunden für „net“.");
-        assert_eq!(search_header("net", 1, 1), "1 Treffer für „net“:");
+        assert!(share_confirm_dm(2, "x").contains("by DM"));
+        assert!(share_dm_text(1, "x").starts_with("🔑 <@1> shared **x** with you."));
+        assert!(share_hint("x").contains("/share"));
+        assert_eq!(
+            share_opened(1, 5000),
+            "Shared by <@1>, available until <t:5:f>."
+        );
+        assert_eq!(search_header("net", 0, 0), "🔍 No results for **net**.");
+        assert_eq!(search_header("net", 1, 1), "🔍 1 result for **net**:");
         assert_eq!(
             search_header("net", 25, 30),
-            "30 Treffer für „net“, die besten 25:"
+            "🔍 30 results for **net**, showing the best 25:"
         );
+        assert_eq!(notice(Tone::Warn, "x"), "⚠️ x");
+        assert_eq!(copy_block("pw*1"), "```\npw*1\n```");
+        assert_eq!(copy_block("a`b"), "||a\\`b||");
+        assert!(generated_text("abcd").contains("(4 characters)"));
         let file = BotFile {
             version: 1,
             vault_name: "Privat".into(),
             exported_at: 5000,
             items: vec![login()],
         };
-        let s = status_text(Some(&file), 3, 0);
-        assert!(!s.contains("wartet"));
-        assert!(status_text(Some(&file), 3, 2).contains("wartet auf Keystead am PC:** 2"));
-        assert!(
-            s.contains("Privat") && s.contains("<t:5:f>") && s.contains("**Aktive Freigaben:** 3")
-        );
-        assert!(status_text(None, 0, 0).contains("Bot-Datei"));
+        let card = status_card(Some(&file), 3, 0);
+        let s = format!("{card:?}");
+        assert!(s.contains("Privat") && s.contains("<t:5:f>") && s.contains("nothing"));
+        assert!(card
+            .fields
+            .iter()
+            .any(|f| f.name.contains("Active shares") && f.value == "3"));
+        assert!(format!("{:?}", status_card(Some(&file), 3, 2)).contains("2 new"));
+        let none = status_card(None, 0, 0);
+        assert!(none.description.unwrap().contains("bot file"));
+        assert!(help_card().description.unwrap().contains("/new"));
         assert!(!s.contains("a|b"));
     }
 
@@ -692,10 +929,10 @@ mod tests {
     fn labels() {
         let item = login();
         assert_eq!(item_label(&item), "Netflix");
-        assert_eq!(item_hint(&item), "max_mustermann · Ordner: Streaming");
+        assert_eq!(item_hint(&item), "max_mustermann · Folder: Streaming");
         assert_eq!(choice_label(&item), "Netflix · max_mustermann");
         let empty = BotItem::default();
-        assert_eq!(item_label(&empty), "(ohne Namen)");
+        assert_eq!(item_label(&empty), "(no name)");
         assert_eq!(item_hint(&empty), "Login");
         let long = BotItem {
             name: "x".repeat(300),

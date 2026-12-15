@@ -354,9 +354,45 @@ jobs:
           path: release/*.apk
           if-no-files-found: error
 
+  # The Discord bot (crates/keystead-discord) as a Docker image for the
+  # owner's NAS: built only on builds that publish and attached to the
+  # release as one file. The NAS loads the newest one by itself
+  # (crates/keystead-discord/update.sh); nothing is pushed to a registry.
+  bot:
+    name: Discord bot image
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build the image
+        run: docker build -f crates/keystead-discord/Dockerfile -t keystead-discord:latest .
+
+      # The image must start and refuse a missing configuration (exit 2).
+      - name: Smoke test
+        run: |
+          set +e
+          docker run --rm --read-only --cap-drop ALL keystead-discord:latest
+          code=$?
+          set -e
+          test "$code" = 2
+
+      - name: Save the image
+        run: |
+          mkdir -p release
+          docker save keystead-discord:latest | gzip -9 > release/keystead-discord-linux-amd64.tar.gz
+          ls -l release
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Keystead-discord-bot
+          path: release/keystead-discord-linux-amd64.tar.gz
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: [test, windows, android]
+    needs: [test, windows, android, bot]
     # Tags publish a release; on branches a commit message containing [release] publishes a beta.
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))
     runs-on: ubuntu-latest
@@ -382,6 +418,11 @@ jobs:
           name: Keystead-${{ needs.android.outputs.version }}-android
           path: release
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Keystead-discord-bot
+          path: release
+
       # Pre-releases (every version with a "-…" suffix) are never GitHub's
       # "latest" release: VaultX 1.x updates itself from "latest" and must not
       # jump to Keystead betas. Only a stable tag (v2.0.0) becomes "latest".
@@ -396,6 +437,7 @@ jobs:
             exit 1
           fi
           test -f "release/Keystead-$VERSION-android.apk"
+          test -f release/keystead-discord-linux-amd64.tar.gz
           if [[ "$VERSION" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
             echo "make_latest=false" >> "$GITHUB_OUTPUT"
@@ -414,6 +456,7 @@ jobs:
             echo "* \`Keystead-…-windows-portable.zip\` – entpacken und \`Keystead.exe\` starten (keine Installation nötig). Enthält auch die Terminal-Version \`keystead-cli.exe\` und den Ordner \`browser-extension\`. Die ZIP-Version meldet neue Versionen, aktualisiert sich aber nicht selbst."
             echo "* \`Keystead-…-browser-extension.zip\` – Browser-Erweiterung für Chrome/Edge/Brave. Die App legt sie auch selbst in ihrem Datenordner ab (\`browser-extension\`) und hält sie dort aktuell."
             echo "* \`Keystead-…-android.apk\` – Android-App (ab Android 10), **frühe Vorschau**: Einträge ansehen, anlegen und bearbeiten, Tresore anlegen, Entsperren auch per Fingerabdruck. Abgleich mit dem PC in beide Richtungen – **neu: direkt über deinen WebDAV-Server** (Nextcloud, ownCloud, NAS wie Synology/UGREEN, Koofr, GMX, WEB.DE, MagentaCLOUD …; über WLAN oder mobile Daten, auf Wunsch nur über WLAN; dafür hat die App die Berechtigung „Internet“ und geht für den Abgleich nur zu diesem Server) oder wie bisher über einen Ordner deiner eigenen Cloud (über die Cloud-App auf dem Handy – mit echten Nextcloud-/OneDrive-Apps noch ungeprüft, siehe README). Am PC wählst du unter Einstellungen → Synchronisierung „Cloud-Ordner“ oder „WebDAV-Server“; am Handy „Cloud-Ordner wählen“ oder „Mit Server verbinden (WebDAV)“. Wurde ein Tresor an beiden Geräten geändert, fragt Keystead, welcher Stand gelten soll – der andere bleibt als Konfliktkopie erhalten. **Bitte PC und Handy beide auf diese Version bringen**; wer den Ordner schon mit einer älteren Handy-App verbunden hat, wählt ihn einmal neu (die App zeigt einen Hinweis), damit Keystead dorthin schreiben darf. Master-Passwort, Wiederherstellungsschlüssel, Import/Export und Anhänge hinzufügen gehen weiter nur am PC. Auf dem Handy herunterladen und öffnen; beim ersten Mal fragt Android, ob der Browser bzw. die Dateien-App unbekannte Apps installieren darf – zulassen. Kurz nach dem Start sieht die App bei GitHub nach, ob es eine neuere Version gibt (nur eine Versionsdatei, keine Tresordaten), und bietet sie zum Herunterladen an; die neuere APK installierst du einfach über die alte (die Daten bleiben). Signaturzertifikat (SHA-256): \`$ANDROID_RELEASE_CERT_SHA256\`."
+            echo "* \`keystead-discord-linux-amd64.tar.gz\` – der eigene Discord-Bot als Docker-Image (für das NAS, siehe \`crates/keystead-discord/README.md\`); wer den Bot nicht nutzt, braucht die Datei nicht."
             echo "* \`latest.json\`, \`*.sig\` – technische Dateien für die Updates in der App (signiert)."
             echo
             echo "Die EXE ist nicht mit einem Windows-Zertifikat signiert: Windows SmartScreen zeigt beim ersten Start evtl. „Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“."

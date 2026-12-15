@@ -11,7 +11,7 @@
 //! File layout: [`BOT_FILE_MAGIC`] ‖ 24-byte nonce ‖ XChaCha20-Poly1305
 //! ciphertext of the JSON [`BotFile`] (tag appended), the magic as AAD.
 //!
-//! The other direction: an item the owner types into Discord (`/neu`) is
+//! The other direction: an item the owner types into Discord (`/new`) is
 //! written by the bot as a [`BotRequest`] file – same layout with
 //! [`BOT_REQUEST_MAGIC`], sealed with the same key – into the folder
 //! [`BOT_INBOX_DIR`] next to the bot file. The desktop app adds it to the

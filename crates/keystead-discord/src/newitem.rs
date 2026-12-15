@@ -12,7 +12,7 @@ pub const F_PASSWORD: &str = "password";
 pub const F_URIS: &str = "uris";
 pub const F_NOTES: &str = "notes";
 
-/// What the options of the `/neu` command carry (the rest comes from the
+/// What the options of the `/new` command carry (the rest comes from the
 /// form).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct NewOptions {
@@ -23,7 +23,7 @@ pub struct NewOptions {
     pub totp: String,
     pub sso_provider: String,
     pub sso_account: String,
-    /// "Name=Wert; Name2=Wert2"
+    /// "Name=Value; Name2=Value2"
     pub fields: String,
     /// Like `fields`, masked like a password.
     pub hidden_fields: String,

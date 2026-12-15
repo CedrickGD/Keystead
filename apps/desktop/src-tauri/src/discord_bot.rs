@@ -11,7 +11,7 @@
 //! app. The bot key never reaches the webview: `copy_discord_bot_key`
 //! puts it on the clipboard (cleared like a password).
 //!
-//! The same check takes over what the owner entered in Discord (`/neu`):
+//! The same check takes over what the owner entered in Discord (`/new`):
 //! the request files in `<folder>/keystead-discord-inbox` are opened with
 //! the bot key, added to the open vault and deleted ([`import_inbox`]).
 

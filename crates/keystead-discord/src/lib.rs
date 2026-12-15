@@ -2,7 +2,7 @@
 //!
 //! Reads the sealed bot file the desktop app writes (see
 //! `keystead_core::discord`) and lets the owners search, show and share
-//! the items in it through Discord slash commands; `/neu` writes a new
+//! the items in it through Discord slash commands; `/new` writes a new
 //! item into the inbox the desktop app takes over. Everything except
 //! [`bot`] works without Discord and is unit-tested.
 

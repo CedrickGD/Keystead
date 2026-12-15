@@ -18,7 +18,7 @@ pub struct Config {
     pub token: String,
     pub key: SecretKey,
     pub bot_file: PathBuf,
-    /// Folder `/neu` writes new items into (the desktop app reads it).
+    /// Folder `/new` writes new items into (the desktop app reads it).
     pub inbox: PathBuf,
     pub owner_ids: Vec<u64>,
     pub guild_id: Option<u64>,

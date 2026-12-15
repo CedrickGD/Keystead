@@ -19,33 +19,38 @@ Alle Antworten sind auf Deutsch. Nur die Discord-Konten in
 
 | Befehl | Was passiert |
 | --- | --- |
-| `/suche begriff:<text>` | Sucht in Name, Benutzername, Webseiten, Ordner, Tags und SSO-Angaben (beste Treffer zuerst, höchstens 25) und zeigt eine Auswahlliste. Ein Treffer öffnet die Eintragskarte. |
-| `/zeige eintrag:<…>` | Zeigt die Eintragskarte. Das Feld schlägt beim Tippen passende Einträge vor. |
-| `/teilen eintrag:<…> empfaenger:<@user> art:<Im Server\|Per DM> [stunden:<1–720>]` | Teilt einen Eintrag (siehe unten). |
-| `/neu [typ:<Login\|Notiz>] [ordner] [tags] [favorit] [totp] [sso_anbieter] [sso_konto] [felder] [geheime_felder]` | Legt einen neuen Eintrag an (siehe unten). |
+| `/search query:<text>` | Sucht in Name, Benutzername, Webseiten, Ordner, Tags und SSO-Angaben (beste Treffer zuerst, höchstens 25) und zeigt eine Auswahlliste. Ein Treffer öffnet die Eintragskarte. |
+| `/show item:<…>` | Zeigt die Eintragskarte. Das Feld schlägt beim Tippen passende Einträge vor. |
+| `/share item:<…> to:<@user> how:<In this server\|By DM> [hours:<1–720>]` | Teilt einen Eintrag (siehe unten). |
+| `/new [type:<Login\|Note>] [folder] [tags] [favorite] [totp] [sso_provider] [sso_account] [fields] [hidden_fields]` | Legt einen neuen Eintrag an (siehe unten). |
+| `/generate [length] [symbols]` | Erzeugt ein starkes Passwort (nur für dich sichtbar). |
 | `/status` | Tresorname, Anzahl Einträge, wann die Datei geschrieben wurde, aktive Freigaben, neu angelegte Einträge, die noch auf Keystead warten. |
+| `/help` | Kurze Übersicht der Befehle. |
+
+Befehle und Antworten des Bots sind Englisch.
 
 Alle Antworten an dich sind **ephemer** (nur für dich sichtbar). Auf der
 Eintragskarte sind Passwort, Einmalcode (TOTP, mit Restsekunden), Notizen
 und verdeckte eigene Felder als Spoiler verdeckt – zum Anzeigen antippen.
-Der Button „Teilen“ auf der Karte erklärt den `/teilen`-Befehl.
+Unter der Karte: „Copy password“ (das Passwort zum Kopieren), „New code“
+(frischer Einmalcode), „Share“ (erklärt `/share`) und „Open website“.
 
-### Neue Einträge anlegen (`/neu`)
+### Neue Einträge anlegen (`/new`)
 
-`/neu` öffnet ein Formular: Name, Benutzername, Passwort, Webseite(n) und
-Notizen (bei `typ: Notiz` nur Name und Notiz). Alles Weitere gibst du schon
+`/new` öffnet ein Formular: Name, Benutzername, Passwort, Webseite(n) und
+Notizen (bei `type: Note` nur Name und Notiz). Alles Weitere gibst du schon
 im Befehl an – jede Angabe ist freiwillig:
 
 | Option | Bedeutung |
 | --- | --- |
-| `typ` | Login (Standard) oder Notiz. |
-| `ordner` | Ordner; gibt es ihn noch nicht, wird er angelegt. |
+| `type` | Login (Standard) oder Note. |
+| `folder` | Ordner; gibt es ihn noch nicht, wird er angelegt. |
 | `tags` | Tags, mit Komma getrennt. |
-| `favorit` | Als Favorit markieren. |
+| `favorite` | Als Favorit markieren. |
 | `totp` | Schlüssel für Einmalcodes oder `otpauth://`-Link. |
-| `sso_anbieter`, `sso_konto` | Anmeldung über Microsoft, Google … und das Konto dafür. |
-| `felder` | Eigene Felder: `Name=Wert; Name2=Wert2`. |
-| `geheime_felder` | Wie `felder`, aber verdeckt wie ein Passwort. |
+| `sso_provider`, `sso_account` | Anmeldung über Microsoft, Google … und das Konto dafür. |
+| `fields` | Eigene Felder: `Name=Value; Name2=Value2`. |
+| `hidden_fields` | Wie `fields`, aber verdeckt wie ein Passwort. |
 
 Der Bot kennt deinen Tresor nicht und kann ihn nicht ändern. Er legt den
 neuen Eintrag verschlüsselt (mit dem Bot-Schlüssel) im Unterordner
@@ -57,23 +62,23 @@ nur hinzufügen – nichts ändern oder löschen.
 
 ### Teilen
 
-- **Im Server:** Der Bot schreibt eine normale Nachricht in den Kanal:
+- **In this server:** Der Bot schreibt eine normale Nachricht in den Kanal:
   „@Empfänger, @du hat dir „Name“ geteilt.“ mit dem Button
   **„Login anzeigen“**. In dieser Nachricht steht **kein Geheimnis**. Nur der
   Empfänger kann den Button benutzen und bekommt Benutzername, Passwort,
   Webseite und den aktuellen Einmalcode als ephemere Antwort; alle anderen
   bekommen „Das ist nicht für dich.“. Nach `stunden` (Standard:
-  `KEYSTEAD_SHARE_TTL_HOURS`, 24) heißt es „Diese Freigabe ist abgelaufen.“.
+  `KEYSTEAD_SHARE_TTL_HOURS`, 24) heißt es „This share has expired.“.
   Die Daten werden erst beim Klick aus der aktuellen Bot-Datei gelesen – ist
   der Eintrag dort nicht mehr (Markierung entfernt, gelöscht), kommt
   „Dieser Eintrag ist nicht mehr freigegeben.“.
-- **Per DM:** Der Bot schickt dem Empfänger den Login als Direktnachricht.
+- **By DM:** Der Bot schickt dem Empfänger den Login als Direktnachricht.
   Erlaubt der Empfänger keine DMs, sagt dir der Bot das und schlägt
-  „Im Server“ vor. Eine DM bleibt bestehen, bis der Empfänger sie löscht.
+  „In this server“ vor. Eine DM bleibt bestehen, bis der Empfänger sie löscht.
 
 **Freigaben liegen nur im Arbeitsspeicher.** Startet der Bot neu (Update,
-NAS-Neustart), sind alle „Im Server“-Freigaben ungültig; der Button antwortet
-dann „Diese Freigabe ist abgelaufen …“. Einfach neu teilen.
+NAS-Neustart), sind alle „In this server“-Freigaben ungültig; der Button antwortet
+dann „This share has expired …“. Einfach neu teilen.
 
 ## 1. Discord-Anwendung und Bot anlegen
 
@@ -125,7 +130,7 @@ docker build -f crates/keystead-discord/Dockerfile -t keystead-discord .
 `docker-compose.example.yml` als `docker-compose.yml` kopieren, den Pfad des
 NAS-Ordners bei `volumes` anpassen (er wird nach `/data` eingehängt; der
 Bot schreibt dort nur in den Unterordner `keystead-discord-inbox`, für
-`/neu`) und die Geheimnisse in eine `.env` daneben schreiben:
+`/new`) und die Geheimnisse in eine `.env` daneben schreiben:
 
 ```env
 DISCORD_TOKEN=…
@@ -152,9 +157,9 @@ Ordner gehört, oder dem Ordner Leserechte für alle geben.
 | `KEYSTEAD_BOT_KEY` | ja | Bot-Schlüssel aus Keystead. Wird nie geloggt. |
 | `KEYSTEAD_OWNER_IDS` | ja | Kommagetrennte Discord-Benutzer-IDs, die den Bot benutzen dürfen. |
 | `KEYSTEAD_BOT_FILE` | nein | Pfad der Bot-Datei, Standard `/data/keystead-discord.ksbot`. |
-| `KEYSTEAD_BOT_INBOX` | nein | Ordner für neue Einträge (`/neu`), Standard `keystead-discord-inbox` neben der Bot-Datei – dort sucht Keystead. |
+| `KEYSTEAD_BOT_INBOX` | nein | Ordner für neue Einträge (`/new`), Standard `keystead-discord-inbox` neben der Bot-Datei – dort sucht Keystead. |
 | `KEYSTEAD_GUILD_ID` | nein | Server-ID: Befehle nur dort und sofort anmelden. Leer = global. |
-| `KEYSTEAD_SHARE_TTL_HOURS` | nein | Standard-Gültigkeit einer „Im Server“-Freigabe in Stunden (1–720, Standard 24). |
+| `KEYSTEAD_SHARE_TTL_HOURS` | nein | Standard-Gültigkeit einer „In this server“-Freigabe in Stunden (1–720, Standard 24). |
 | `RUST_LOG` | nein | Log-Stufe, Standard `info,serenity=warn`. |
 
 Fehlt eine Pflichtvariable oder ist sie ungültig, beendet sich der Bot sofort
@@ -164,6 +169,37 @@ Der Bot prüft vor jedem Befehl und zusätzlich alle 30 Sekunden, ob sich
 Änderungszeit oder Größe der Bot-Datei geändert haben, und liest sie dann neu.
 Klappt das nicht (Datei fehlt, falscher Schlüssel, kaputt), behält er die
 letzte gute Fassung und schreibt eine Warnung ohne Geheimnisse ins Log.
+
+## 4. Automatische Updates
+
+Der Bot muss für ein Update **nicht neu eingeladen** werden: Die Einladung
+gilt dauerhaft, und seine Befehle meldet er bei jedem Start selbst neu an.
+Ein Update heißt nur: neues Image laden, Container neu starten.
+
+Jede veröffentlichte Keystead-Version (auch jede Beta) bringt das Bot-Image
+als Datei `keystead-discord-linux-amd64.tar.gz` im GitHub-Release mit.
+`update.sh` (in diesem Ordner) holt das neueste, prüft die Prüfsumme
+(SHA-256 aus der GitHub-API), lädt es in Docker und startet den Container
+neu. Liegt schon das neueste vor, passiert nichts.
+
+Einrichten: `update.sh` neben die `docker-compose.yml` legen, ausführbar
+machen und per Cron alle 30 Minuten starten (`crontab -e`):
+
+```
+*/30 * * * * /volume1/docker/keystead-discord/update.sh >> /volume1/docker/keystead-discord/update.log 2>&1
+```
+
+Darf der NAS-Benutzer keine Crontab anlegen (UGREEN), geht dasselbe ohne
+Root mit einem systemd-Timer des Benutzers: einmal `loginctl enable-linger`,
+dann unter `~/.config/systemd/user/` eine `keystead-discord-update.service`
+(`Type=oneshot`, `ExecStart=` der Pfad von `update.sh`) und eine
+`keystead-discord-update.timer` (`OnBootSec=5min`, `OnUnitActiveSec=30min`,
+`WantedBy=timers.target`) anlegen und mit
+`systemctl --user enable --now keystead-discord-update.timer` einschalten.
+
+In der `docker-compose.yml` dann nur `image: keystead-discord:latest`
+verwenden (kein `build:`). Bei einem Neustart verfallen „In this
+server“-Freigaben (siehe „Teilen“).
 
 ## Sicherheit
 
@@ -182,7 +218,7 @@ letzte gute Fassung und schreibt eine Warnung ohne Geheimnisse ins Log.
   verratenes `DISCORD_TOKEN` im Developer Portal mit **Reset Token** ersetzen.
   Betroffene Passwörter ändern.
 - `.env` und `docker-compose.yml` mit echten Werten gehören nicht in Git.
-- „Im Server“-Freigaben liegen nur im Arbeitsspeicher und speichern keine
+- „In this server“-Freigaben liegen nur im Arbeitsspeicher und speichern keine
   Geheimnisse, nur Eintrags-ID, Besitzer, Empfänger und Ablaufzeit. Ein
   Neustart macht sie ungültig.
 - Das Log enthält nur IDs, Anzahlen und Fehlercodes – nie Passwörter,
