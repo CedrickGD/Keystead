@@ -83,7 +83,9 @@ In der Desktop-App den Tresor öffnen, unter **Einstellungen → Discord-Bot**
 NAS wählen (z. B. `\\nas\keystead-bot`) und mit **Schlüssel kopieren** den
 Bot-Schlüssel in die Zwischenablage holen (→ `KEYSTEAD_BOT_KEY`; die App zeigt
 ihn nie an). Dann bei den Logins und Notizen, die der Bot sehen soll, im Editor
-„Für den Discord-Bot freigeben“ anhaken. Die App schreibt
+„Für den Discord-Bot freigeben“ anhaken – oder in den Bot-Einstellungen
+**„Alle Einträge freigeben“** einschalten, dann sieht der Bot alle Logins und
+Notizen des Tresors. Die App schreibt
 `keystead-discord.ksbot` nach jeder Änderung neu.
 
 ## 3. Bot auf dem NAS starten

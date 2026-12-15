@@ -978,14 +978,17 @@ function entryOf(vault: MockVault, item: VaultItem) {
 }
 
 /** The open vault if it is the page's one (`pageVaultId`), otherwise `locked`. */
-const mockDiscordBots = new Map<string, { folder: string; writtenAt: number | null }>();
+const mockDiscordBots = new Map<string, { folder: string; writtenAt: number | null; shareAll?: boolean }>();
 
 function discordBotStatus(vault: MockVault): DiscordBotStatus {
   const bot = mockDiscordBots.get(vault.info.id);
-  const itemCount = vault.data.items.filter((i) => i.discord && !i.deletedAt && (i.type === "login" || i.type === "note")).length;
+  const itemCount = vault.data.items.filter(
+    (i) => (i.discord || bot?.shareAll) && !i.deletedAt && (i.type === "login" || i.type === "note"),
+  ).length;
   return {
     enabled: !!bot,
     folder: bot?.folder ?? "",
+    shareAll: !!bot?.shareAll,
     itemCount,
     lastWrittenAt: bot?.writtenAt ?? null,
     lastError: null,
@@ -2022,6 +2025,12 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
       const bot = mockDiscordBots.get(vault.info.id) ?? fail("invalid_input:bot_off");
       bot.folder = str(args, "folder").trim();
       bot.writtenAt = bot.folder ? Date.now() : null;
+      return discordBotStatus(vault);
+    }
+    case "set_discord_bot_share_all": {
+      const vault = pageVault(args);
+      const bot = mockDiscordBots.get(vault.info.id) ?? fail("invalid_input:bot_off");
+      bot.shareAll = bool(args, "shareAll");
       return discordBotStatus(vault);
     }
     case "renew_discord_bot_key":

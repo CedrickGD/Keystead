@@ -595,6 +595,7 @@ impl UnlockedVault {
             data.discord_bot = Some(DiscordBotConfig {
                 key: stored.clone(),
                 folder: String::new(),
+                share_all: false,
             });
             Ok(())
         })?;
@@ -629,6 +630,20 @@ impl UnlockedVault {
         self.mutate(move |data| {
             if let Some(bot) = data.discord_bot.as_mut() {
                 bot.folder = folder.clone();
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the bot sees every login and note instead of only the marked
+    /// ones. Not on → `invalid_input:bot_off`.
+    pub fn set_discord_bot_share_all(&mut self, share_all: bool) -> Result<()> {
+        if self.data.discord_bot.is_none() {
+            return Err(Error::invalid("bot_off"));
+        }
+        self.mutate(move |data| {
+            if let Some(bot) = data.discord_bot.as_mut() {
+                bot.share_all = share_all;
             }
             Ok(())
         })

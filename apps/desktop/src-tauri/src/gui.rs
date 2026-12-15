@@ -160,6 +160,8 @@ fn build_app(background: bool) -> tauri::Result<tauri::App> {
             #[cfg(desktop)]
             crate::discord_bot::set_discord_bot_folder,
             #[cfg(desktop)]
+            crate::discord_bot::set_discord_bot_share_all,
+            #[cfg(desktop)]
             crate::discord_bot::renew_discord_bot_key,
             #[cfg(desktop)]
             crate::discord_bot::copy_discord_bot_key,

@@ -63,6 +63,9 @@ pub struct DiscordBotConfig {
     /// Folder the desktop app writes [`crate::discord::BOT_FILE_NAME`] to
     /// after every change (e.g. a share of the NAS). Empty = not chosen yet.
     pub folder: String,
+    /// The bot sees every login and note (not trashed), not only the ones
+    /// marked [`VaultItem::discord`]. Missing in older payloads → false.
+    pub share_all: bool,
 }
 
 impl std::fmt::Debug for DiscordBotConfig {
@@ -71,6 +74,7 @@ impl std::fmt::Debug for DiscordBotConfig {
         f.debug_struct("DiscordBotConfig")
             .field("key_len", &self.key.len())
             .field("folder", &self.folder)
+            .field("share_all", &self.share_all)
             .finish()
     }
 }
@@ -770,6 +774,7 @@ mod tests {
         let cfg = DiscordBotConfig {
             key: "c2VjcmV0".into(),
             folder: "/nas".into(),
+            share_all: false,
         };
         assert!(!format!("{cfg:?}").contains("c2VjcmV0"));
     }

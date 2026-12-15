@@ -104,7 +104,8 @@ pub fn parse_key(key: &str) -> Result<SecretKey> {
 }
 
 /// The items of `data` the bot may see: logins and notes marked
-/// `discord`, not in the trash, in vault order.
+/// `discord` – or all of them with the bot's `share_all` –, not in the
+/// trash, in vault order.
 pub fn bot_file(data: &VaultData, vault_name: &str, now: i64) -> BotFile {
     let folder_name = |id: &Option<String>| {
         id.as_deref()
@@ -112,10 +113,11 @@ pub fn bot_file(data: &VaultData, vault_name: &str, now: i64) -> BotFile {
             .map(|f| f.name.clone())
             .unwrap_or_default()
     };
+    let share_all = data.discord_bot.as_ref().is_some_and(|b| b.share_all);
     let items = data
         .items
         .iter()
-        .filter(|i| i.discord && !i.is_trashed())
+        .filter(|i| (i.discord || share_all) && !i.is_trashed())
         .filter_map(|i| {
             let kind = match i.item_type {
                 ItemType::Login => BotItemKind::Login,
@@ -256,6 +258,19 @@ mod tests {
         assert_eq!(file.items[1].kind, BotItemKind::Note);
         assert_eq!((file.version, file.exported_at), (1, 7));
         assert!(!format!("{:?}", file.items[0]).contains("s3cret"));
+    }
+
+    #[test]
+    fn share_all_takes_every_login_and_note() {
+        let mut data = data();
+        data.discord_bot = Some(crate::model::DiscordBotConfig {
+            share_all: true,
+            ..Default::default()
+        });
+        let file = bot_file(&data, "Privat", 7);
+        let names: Vec<_> = file.items.iter().map(|i| i.name.as_str()).collect();
+        // Not the trashed note, not the card.
+        assert_eq!(names, ["Netflix", "Bank", "WLAN"]);
     }
 
     #[test]

@@ -1469,6 +1469,8 @@ export const en: Record<MessageKey, string> = {
   "discord.folderNone": "No folder chosen yet – e.g. a share of your NAS that the bot reads.",
   "discord.pickFolder": "Choose folder",
   "discord.pickTitle": "Folder for the Discord bot file",
+  "discord.shareAll": "Share all entries",
+  "discord.shareAllDesc": "The bot sees every login and note of this vault, not only the ones shared one by one. Off: only entries marked “Share with the Discord bot”.",
   "discord.key": "Bot key",
   "discord.keyDesc": "Give it to the bot as KEYSTEAD_BOT_KEY. It is only copied to the clipboard, never shown.",
   "discord.copyKey": "Copy key",

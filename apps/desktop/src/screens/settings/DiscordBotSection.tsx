@@ -101,6 +101,14 @@ export function DiscordBotSection() {
               {t("discord.pickFolder")}
             </Button>
           </SettingRow>
+          <SettingRow title={t("discord.shareAll")} description={t("discord.shareAllDesc")}>
+            <Switch
+              checked={status.shareAll}
+              onChange={(v) => void act("shareAll", () => api.setDiscordBotShareAll(v))}
+              label={t("discord.shareAll")}
+              disabled={busy !== null}
+            />
+          </SettingRow>
           <SettingRow title={t("discord.key")} description={t("discord.keyDesc")}>
             <div className="setting-actions">
               <Button variant="secondary" icon={<Copy />} disabled={busy !== null} onClick={() => void copyKey(t("discord.key"))}>

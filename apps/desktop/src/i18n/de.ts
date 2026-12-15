@@ -1506,6 +1506,8 @@ export const de = {
   "discord.folderNone": "Noch kein Ordner gewählt – z. B. eine Freigabe deines NAS, die der Bot liest.",
   "discord.pickFolder": "Ordner wählen",
   "discord.pickTitle": "Ordner für die Discord-Bot-Datei",
+  "discord.shareAll": "Alle Einträge freigeben",
+  "discord.shareAllDesc": "Der Bot sieht alle Logins und Notizen dieses Tresors, nicht nur die einzeln freigegebenen. Aus: nur Einträge mit dem Haken „Für den Discord-Bot freigeben“.",
   "discord.key": "Bot-Schlüssel",
   "discord.keyDesc": "Trage ihn beim Bot als KEYSTEAD_BOT_KEY ein. Er wird nur in die Zwischenablage kopiert, nie angezeigt.",
   "discord.copyKey": "Schlüssel kopieren",

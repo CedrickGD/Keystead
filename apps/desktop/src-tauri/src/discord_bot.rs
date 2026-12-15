@@ -35,8 +35,10 @@ pub struct DiscordBotStatus {
     pub enabled: bool,
     /// Folder the bot file goes to ("" = not chosen).
     pub folder: String,
-    /// Items marked "für Discord" that the file carries (logins and notes,
-    /// not trashed).
+    /// The bot sees every login and note, not only the marked ones.
+    pub share_all: bool,
+    /// Items the file carries: logins and notes, not trashed, marked "für
+    /// Discord" (all of them with `share_all`).
     pub item_count: usize,
     /// Unix ms of the last successful write of this vault's file in this
     /// session.
@@ -72,10 +74,13 @@ struct Job {
 }
 
 fn item_count(data: &VaultData) -> usize {
+    let share_all = data.discord_bot.as_ref().is_some_and(|b| b.share_all);
     data.items
         .iter()
         .filter(|i| {
-            i.discord && !i.is_trashed() && matches!(i.item_type, ItemType::Login | ItemType::Note)
+            (i.discord || share_all)
+                && !i.is_trashed()
+                && matches!(i.item_type, ItemType::Login | ItemType::Note)
         })
         .count()
 }
@@ -212,6 +217,7 @@ fn status_of(vault: &UnlockedVault) -> DiscordBotStatus {
     DiscordBotStatus {
         enabled: true,
         folder: bot.folder.clone(),
+        share_all: bot.share_all,
         item_count: item_count(vault.data()),
         last_written_at: last.and_then(|w| w.at),
         last_error: last.and_then(|w| w.error.clone()),
@@ -290,6 +296,23 @@ pub async fn set_discord_bot_folder(
     run(&core, true, move |c| {
         c.mutate_for_page(page_vault_id.as_deref(), |v| {
             v.set_discord_bot_folder(&folder)
+        })?;
+        status(c, page_vault_id.as_deref())
+    })
+    .await
+}
+
+/// `set_discord_bot_share_all(shareAll)` → [`DiscordBotStatus`]: the bot
+/// sees every login and note (`true`) or only the marked ones.
+#[tauri::command]
+pub async fn set_discord_bot_share_all(
+    core: Shared<'_>,
+    page_vault_id: Option<String>,
+    share_all: bool,
+) -> CmdResult<DiscordBotStatus> {
+    run(&core, true, move |c| {
+        c.mutate_for_page(page_vault_id.as_deref(), |v| {
+            v.set_discord_bot_share_all(share_all)
         })?;
         status(c, page_vault_id.as_deref())
     })
@@ -381,5 +404,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(item_count(&data), 1);
+        let all = VaultData {
+            discord_bot: Some(keystead_core::model::DiscordBotConfig {
+                share_all: true,
+                ..Default::default()
+            }),
+            ..data
+        };
+        assert_eq!(item_count(&all), 2);
     }
 }

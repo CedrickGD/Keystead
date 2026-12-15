@@ -2590,8 +2590,8 @@ pub fn prune(data: &mut VaultData) -> Vec<String> /* ids of the removed entries 
 // model (single sign-on, Discord bot) – all #[serde(default)], missing in older payloads
 pub struct SsoData { pub provider: String, pub account: String, pub organization: String } // LoginData.sso: Option<SsoData>; not secret; save_item trims each field, cuts it to SSO_FIELD_MAX_CHARS (200) and drops an all-empty one; ItemSummary.sso = the provider (omitted when None), subtitle = sso.account for a login without username
 // VaultItem.discord: bool – "für Discord": the bot may see the item; VaultItem::normalize clears it for cards and identities
-pub struct DiscordBotConfig { pub key: String /* base64 32 bytes */, pub folder: String } // VaultData.discord_bot: Option<…>; Debug prints the key's length only; never exported
-// UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); disable_discord_bot()
+pub struct DiscordBotConfig { pub key: String /* base64 32 bytes */, pub folder: String, pub share_all: bool /* every login and note, not only the marked ones */ } // VaultData.discord_bot: Option<…>; Debug prints the key's length only; never exported
+// UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); set_discord_bot_share_all(bool); disable_discord_bot()
 // discord (see "Discord bot")
 pub const BOT_FILE_NAME: &str = "keystead-discord.ksbot"; pub const BOT_FILE_MAGIC: &[u8; 8] = b"KSBOT\x001\n"; pub const BOT_FILE_VERSION: u32 = 1;
 pub struct BotFile { pub version: u32, pub vault_name: String, pub exported_at: i64, pub items: Vec<BotItem> } // camelCase
@@ -3077,10 +3077,11 @@ history. The bridge's own writes are not affected.
 | `reveal_generated` | `id, pageVaultId` | `string` – the password of one history entry, for an eye toggle; `not_found` for an unknown id |
 | `copy_generated` | `id, pageVaultId` | `null` – copies one history entry like `copy_secret_field`; the password never reaches the webview; `not_found` for an unknown id |
 | `clear_generator_history` † | – | `null` |
-| `discord_bot_status` | `pageVaultId` | `DiscordBotStatus { enabled, folder, itemCount, lastWrittenAt: number \| null, lastError: string \| null }` – the page's vault's Discord bot (see "Discord bot"); never the key. Desktop only |
+| `discord_bot_status` | `pageVaultId` | `DiscordBotStatus { enabled, folder, shareAll, itemCount, lastWrittenAt: number \| null, lastError: string \| null }` – the page's vault's Discord bot (see "Discord bot"); never the key. Desktop only |
 | `enable_discord_bot` † | – | `DiscordBotStatus` – turns the bot on with a fresh key (an existing bot keeps key and folder). Desktop only |
 | `disable_discord_bot` † | `deleteFile: boolean` | `DiscordBotStatus` – forgets key and folder (item marks stay); `deleteFile` also removes the bot file in the folder (`io:…`). Desktop only |
 | `set_discord_bot_folder` † | `folder` | `DiscordBotStatus` – the folder the bot file is written to (trimmed); the file follows in the background. `invalid_input:bot_off`. Desktop only |
+| `set_discord_bot_share_all` † | `shareAll: boolean` | `DiscordBotStatus` – the bot sees every non-trashed login and note (`true`) or only the marked ones; the file follows. `invalid_input:bot_off`. Desktop only |
 | `renew_discord_bot_key` † | – | `DiscordBotStatus` – a fresh key (the bot needs it for every file written from now on). `invalid_input:bot_off`. Desktop only |
 | `copy_discord_bot_key` | `pageVaultId` | `null` – copies the bot key like `copy_secret_field` (sensitive, cleared); the key never reaches the webview. `invalid_input:bot_off`. Desktop only |
 | `write_discord_bot_file` | `pageVaultId` | `DiscordBotStatus` – writes the bot file now and waits for it (`invalid_input:bot_folder` without a folder, `io:…`). Desktop only |
@@ -4841,7 +4842,9 @@ its key or the master password:
 
 * **Marking:** the editor's "Für den Discord-Bot freigeben" sets
   `VaultItem.discord` (logins and notes only). Older builds drop the flag
-  when they save the item (no item-level unknown-field round trip).
+  when they save the item (no item-level unknown-field round trip). With
+  the bot's "Alle Einträge freigeben" (`DiscordBotConfig.share_all`) every
+  non-trashed login and note goes into the file, marked or not.
 * **Bot file:** with a bot (`VaultData.discord_bot`: random 32-byte key +
   folder) the desktop app writes `<folder>/keystead-discord.ksbot`:
   `BOT_FILE_MAGIC` ‖ nonce ‖ XChaCha20-Poly1305(JSON `BotFile`), AAD = the

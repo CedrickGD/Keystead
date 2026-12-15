@@ -219,6 +219,7 @@ export const api = {
   enableDiscordBot: () => call<DiscordBotStatus>("enable_discord_bot", { pageVaultId }),
   disableDiscordBot: (deleteFile: boolean) => call<DiscordBotStatus>("disable_discord_bot", { deleteFile, pageVaultId }),
   setDiscordBotFolder: (folder: string) => call<DiscordBotStatus>("set_discord_bot_folder", { folder, pageVaultId }),
+  setDiscordBotShareAll: (shareAll: boolean) => call<DiscordBotStatus>("set_discord_bot_share_all", { shareAll, pageVaultId }),
   renewDiscordBotKey: () => call<DiscordBotStatus>("renew_discord_bot_key", { pageVaultId }),
   copyDiscordBotKey: () => call<null>("copy_discord_bot_key", { pageVaultId }),
   writeDiscordBotFile: () => call<DiscordBotStatus>("write_discord_bot_file", { pageVaultId }),

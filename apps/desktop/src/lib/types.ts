@@ -919,6 +919,8 @@ export interface DiscordBotStatus {
   enabled: boolean;
   /** Folder the bot file is written to ("" = not chosen). */
   folder: string;
+  /** The bot sees every login and note, not only the marked ones. */
+  shareAll: boolean;
   /** Items marked "für Discord" in the file (logins and notes, not trashed). */
   itemCount: number;
   /** Last successful write in this session (Unix ms). */
