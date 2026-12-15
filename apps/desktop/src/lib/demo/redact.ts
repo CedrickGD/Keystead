@@ -20,6 +20,7 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
     name: item.name,
     folderId: item.folderId,
     favorite: item.favorite,
+    discord: !!item.discord,
     notes: item.notes,
     tags: [...item.tags],
     login: item.login
@@ -31,6 +32,7 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
           totp: "",
           hasTotp: item.login.totp.trim() !== "",
           passwordRevisedAt: item.login.passwordRevisedAt,
+          sso: item.login.sso ? { ...item.login.sso } : null,
         }
       : null,
     card: item.card

@@ -1,0 +1,33 @@
+# Example for the NAS. Copy to docker-compose.yml, put the secrets into a
+# .env file next to it (never into Git), then: docker compose up -d
+#
+# .env:
+#   DISCORD_TOKEN=...            # Bot-Token aus dem Discord Developer Portal
+#   KEYSTEAD_BOT_KEY=...         # Schlüssel aus Keystead → Discord-Bot
+#   KEYSTEAD_OWNER_IDS=123456789012345678
+#   KEYSTEAD_GUILD_ID=           # optional: Server-ID für sofortige Befehle
+
+services:
+  keystead-discord:
+    image: keystead-discord:latest
+    build:
+      context: ../..                      # repository root
+      dockerfile: crates/keystead-discord/Dockerfile
+    container_name: keystead-discord
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?DISCORD_TOKEN fehlt}
+      KEYSTEAD_BOT_KEY: ${KEYSTEAD_BOT_KEY:?KEYSTEAD_BOT_KEY fehlt}
+      KEYSTEAD_OWNER_IDS: ${KEYSTEAD_OWNER_IDS:?KEYSTEAD_OWNER_IDS fehlt}
+      KEYSTEAD_GUILD_ID: ${KEYSTEAD_GUILD_ID:-}
+      KEYSTEAD_SHARE_TTL_HOURS: ${KEYSTEAD_SHARE_TTL_HOURS:-24}
+      KEYSTEAD_BOT_FILE: /data/keystead-discord.ksbot
+    volumes:
+      # The NAS folder Keystead writes keystead-discord.ksbot into – read-only.
+      - /volume1/keystead-bot:/data:ro
+    # If the container cannot read the file (permission denied), run it as
+    # the NAS user that owns the folder, e.g.:
+    # user: "1026:100"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

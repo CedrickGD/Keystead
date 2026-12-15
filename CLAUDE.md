@@ -1,6 +1,6 @@
 # Keystead – notes for Claude
 
-Keystead (formerly VaultX) is a local-only, Bitwarden-like password manager:
+Keystead (formerly VaultX) is a local-only password manager:
 Tauri 2 desktop app (Rust + React), terminal UI, and a Chromium MV3 extension that
 talks to the app via Native Messaging. **No Keystead server** – vaults sync only
 through the user's own cloud folder or WebDAV server (stage 2c). The owner is German;
@@ -16,6 +16,8 @@ updater, release flow). Keep both in sync with every interface change.
 - `crates/keystead-bridge` – native-messaging host, local socket IPC, pairing/auth
   dispatcher, browser registration.
 - `crates/keystead-tui` – terminal UI + `keystead-cli` binary.
+- `crates/keystead-discord` – the owner's Discord bot (Docker on the NAS); reads
+  the sealed bot file (`keystead_core::discord`) the desktop writes.
 - `apps/desktop/src-tauri` – Tauri backend (library `keystead_lib` + `Keystead.exe`):
   commands, updater, extension deployment, import flow, icon fetcher, tray,
   auto-lock; `src/mobile.rs` + `tauri.android.conf.json` + `gen/android`

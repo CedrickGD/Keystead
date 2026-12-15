@@ -30,7 +30,7 @@
 ## Was ist Keystead?
 
 **Keystead** = *Key* + *Homestead*: deine Schlüssel bleiben zu Hause. Keystead ist
-ein Passwort-Manager im Stil von Bitwarden oder 1Password – aber **komplett lokal**.
+ein Passwort-Manager – **komplett lokal**.
 Es gibt keinen Keystead-Server und kein Konto; deine Tresore liegen verschlüsselt
 auf deinem Rechner. Nur wenn du es einschaltest, legt Keystead eine verschlüsselte
 Kopie in einen Ordner deiner eigenen Cloud (Nextcloud, OneDrive – das Hochladen
@@ -88,7 +88,16 @@ lassen sich übernehmen, siehe [Alte VaultX-Tresore](#alte-vaultx-tresore).
   Keystead-Exporten – Datei einfach ins Fenster ziehen, das Format wird erkannt.
   Eine Vorschau zeigt vorher, was neu ist; vorhandene Einträge werden nicht doppelt
   übernommen, bei geändertem Passwort entscheidest du. **Export** als verschlüsselte
-  `.keystead`-Datei, CSV oder Bitwarden-JSON.
+  `.keystead`-Datei, CSV oder Bitwarden-JSON. Für den Google Passwortmanager
+  führt ein Link im Import direkt zu Googles Exportseite.
+- **Single Sign-On**: Logins, die sich über Microsoft, Google, Okta & Co.
+  anmelden, merken sich Anbieter, Konto und Organisation – mit allen Seiten,
+  die dieses SSO nutzen.
+- **Eigener Discord-Bot** (optional, auf deinem NAS): Einträge mit „Für den
+  Discord-Bot freigeben“ landen verschlüsselt in einer eigenen Datei, die nur
+  dein Bot lesen kann. Er reagiert nur auf dich, sucht und zeigt Logins und
+  teilt sie auf Befehl mit anderen (im Server per Button oder als DM). Siehe
+  [`crates/keystead-discord`](crates/keystead-discord/README.md).
 - **Aufs Handy**: Unter Einstellungen → Synchronisierung legt Keystead jeden
   Tresor, den du öffnest, verschlüsselt in einen Ordner deiner Nextcloud oder
   deines OneDrive oder auf deinen WebDAV-Server und hält ihn nach jedem Speichern
@@ -478,7 +487,7 @@ Dasselbe steht in der App unter **Einstellungen → Über Keystead** und in der
 ## What is Keystead?
 
 **Keystead** = *Key* + *Homestead*: your keys stay at home. Keystead is a password
-manager in the spirit of Bitwarden or 1Password – but **entirely local**. There is
+manager that is **entirely local**. There is
 no Keystead server and no account; your vaults are stored encrypted on your
 computer. Only if you turn it on, Keystead puts an encrypted copy into a folder of
 your own cloud (Nextcloud, OneDrive – your cloud app does the upload) or directly
@@ -533,6 +542,14 @@ and also available in English.
   exports – just drag the file into the window, the format is detected. A preview shows
   what is new first; existing entries are never imported twice, and you decide about
   changed passwords. **Export** as an encrypted `.keystead` file, CSV or Bitwarden JSON.
+  For Google Password Manager a link in the import opens Google's export page.
+- **Single sign-on**: logins that sign in through Microsoft, Google, Okta & co.
+  keep provider, account and organization – with every site that uses that sign-in.
+- **Your own Discord bot** (optional, on your NAS): entries marked "share with the
+  Discord bot" go, encrypted, into a separate file only your bot can read. It
+  answers only you, searches and shows logins and shares them on command (in the
+  server through a button, or as a DM). See
+  [`crates/keystead-discord`](crates/keystead-discord/README.md).
 - **On the phone**: under Settings → Sync, Keystead puts every vault you open,
   encrypted, into a folder of your Nextcloud or OneDrive or onto your WebDAV
   server and keeps it up to date after every save; the

@@ -479,6 +479,7 @@ fn item_summary_icon_is_optional() {
         favorite: false,
         has_totp: true,
         folder_id: None,
+        sso: None,
         icon: None,
     };
     // Without a stored icon the key is left out (older extensions see the

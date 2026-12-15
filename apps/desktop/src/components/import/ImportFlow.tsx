@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleCheck,
   CopyCheck,
+  ExternalLink,
   FileText,
   FileUp,
   Globe,
@@ -15,7 +16,7 @@ import {
   Plus,
   Shield,
 } from "lucide-react";
-import { ApiError, api, pickOpenFile } from "../../lib/api";
+import { ApiError, api, openExternal, pickOpenFile } from "../../lib/api";
 import type {
   ConflictMode,
   ImportAnalysis,
@@ -376,6 +377,13 @@ export function ImportFlow({
             />
             <SourceItem icon={<Archive />} title={t("importFlow.srcLegacy")} desc={t("importFlow.srcLegacyDesc")} />
           </ul>
+          <div className="import-google">
+            <span>{t("importFlow.googleHint")}</span>
+            <button type="button" className="btn-link" onClick={() => openExternal(GOOGLE_PASSWORDS_EXPORT_URL)}>
+              <ExternalLink size={14} aria-hidden />
+              {t("importFlow.googleOpen")}
+            </button>
+          </div>
         </section>
       </div>
     );
@@ -652,6 +660,9 @@ export function ImportFlow({
 function isRetryable(err: unknown): boolean {
   return !(err instanceof ApiError) || !["unsupported", "corrupt", "invalid_input"].includes(err.code);
 }
+
+/** Google Password Manager's settings page, where "Passwörter exportieren" writes the CSV the browser import reads. */
+const GOOGLE_PASSWORDS_EXPORT_URL = "https://passwords.google.com/options";
 
 function SourceItem({ icon, title, desc }: { icon: ReactNode; title: string; desc: string }) {
   return (

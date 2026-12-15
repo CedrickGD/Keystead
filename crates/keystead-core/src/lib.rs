@@ -7,6 +7,7 @@
 pub mod attachments;
 pub mod clipboard;
 pub mod crypto;
+pub mod discord;
 pub mod error;
 pub mod export;
 pub mod format;

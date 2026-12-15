@@ -49,6 +49,9 @@ mod credentials;
 // its unit tests run on the desktop host too.
 #[cfg(any(mobile, test))]
 mod device_unlock;
+// The vault's Discord bot: settings and the bot file it reads.
+#[cfg(desktop)]
+mod discord_bot;
 mod error;
 #[cfg(desktop)]
 mod extension;

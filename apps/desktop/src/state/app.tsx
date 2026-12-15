@@ -95,6 +95,12 @@ export function useCopySecret(): (itemId: string, field: SecretField, label: str
   );
 }
 
+/** Copies the vault's Discord bot key as sensitive (`copy_discord_bot_key`); the key never reaches the page. */
+export function useCopyDiscordBotKey(): (label: string) => Promise<boolean> {
+  const copyWithToast = useCopyWithToast();
+  return useCallback((label: string) => copyWithToast(() => api.copyDiscordBotKey(), { label, sensitive: true }), [copyWithToast]);
+}
+
 /**
  * Copies a generator history entry as sensitive (`copy_generated`): the
  * backend copies it, the password never reaches the page.

@@ -1,0 +1,22 @@
+# Build context of crates/keystead-discord/Dockerfile (BuildKit reads
+# <Dockerfile>.dockerignore). Only the Cargo workspace is needed.
+**/target
+**/node_modules
+.git
+.github
+.tools
+dist
+docs
+extension
+apps/desktop/src
+apps/desktop/public
+apps/desktop/tests
+apps/desktop/dist
+apps/desktop/src-tauri/gen
+**/*.ksbot
+**/*.vault
+**/.env
+**/*.pem
+**/*.jks
+**/*.keystore
+**/*.p12

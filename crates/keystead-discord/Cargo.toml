@@ -1,0 +1,31 @@
+[package]
+name = "keystead-discord"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "Keystead Discord bot: search, show and share logins from the sealed bot file"
+
+[[bin]]
+name = "keystead-discord"
+path = "src/main.rs"
+
+[dependencies]
+keystead-core = { path = "../keystead-core" }
+# Interactions only (slash commands, buttons, select menus); rustls, no
+# native-tls/OpenSSL, no cache, no command framework.
+serenity = { version = "0.12.5", default-features = false, features = [
+    "builder",
+    "client",
+    "gateway",
+    "http",
+    "model",
+    "utils",
+    "rustls_backend",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "signal"] }
+tracing = "0.1"
+zeroize = "1.9.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

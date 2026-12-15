@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   ArrowLeft,
+  Bot,
   Check,
   ChevronRight,
   Download,
@@ -315,6 +316,15 @@ function LoginBody({ item }: { item: ItemListEntry }) {
           {login.hasTotp && <TotpRow item={item} />}
         </Section>
       )}
+      {login.sso && (
+        <Section title={t("sso.title")}>
+          <FieldRow label={t("sso.provider")} value={login.sso.provider} copyLabel={t("sso.provider")} />
+          {login.sso.account && <FieldRow label={t("sso.account")} value={login.sso.account} copyLabel={t("sso.account")} />}
+          {login.sso.organization && (
+            <FieldRow label={t("sso.organization")} value={login.sso.organization} copyLabel={t("sso.organization")} />
+          )}
+        </Section>
+      )}
       {uris.length > 0 && (
         <Section title={uris.length === 1 ? t("field.website") : t("field.websites")}>
           {uris.map((u, idx) => {
@@ -499,6 +509,12 @@ export function ItemView({
               <span className="chip">
                 <FolderIcon />
                 {folder.name}
+              </span>
+            )}
+            {item.discord && (
+              <span className="chip" title={t("discord.chipTitle")}>
+                <Bot />
+                {t("discord.chip")}
               </span>
             )}
             {item.tags.map((tag) =>

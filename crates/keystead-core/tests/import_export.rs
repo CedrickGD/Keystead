@@ -520,6 +520,7 @@ fn sample_data() -> VaultData {
         folder_id: Some(folder.id.clone()),
         favorite: true,
         tags: vec!["Finanzen".into(), "Wichtig".into()],
+        discord: false,
         notes: "Zeile 1\nZeile 2".into(),
         login: Some(LoginData {
             username: "max@example.com".into(),
@@ -548,6 +549,7 @@ fn sample_data() -> VaultData {
             ],
             totp: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP".into(),
             password_revised_at: Some(1_700_000_123_456),
+            sso: None,
         }),
         fields: vec![
             CustomField {

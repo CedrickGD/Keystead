@@ -17,7 +17,22 @@ export interface LoginData {
   /** base32 secret or otpauth:// URI, "" = none */
   totp: string;
   passwordRevisedAt: number | null;
+  /** Single sign-on (Microsoft, Google, Okta …); missing/null = a normal login. */
+  sso?: SsoData | null;
 }
+
+/** How a login signs in through single sign-on. Not secret. */
+export interface SsoData {
+  /** "Microsoft", "Google", "Okta" … (free text). */
+  provider: string;
+  /** Account at the provider, e.g. "max@firma.de". */
+  account: string;
+  /** Organisation / tenant. */
+  organization: string;
+}
+
+/** Providers the editor suggests (free text is allowed). */
+export const SSO_PROVIDERS = ["Microsoft", "Google", "Okta", "Apple", "GitHub", "Auth0", "Keycloak"] as const;
 
 export interface CardData {
   cardholderName: string;
@@ -62,6 +77,8 @@ export interface VaultItem {
   name: string;
   folderId: string | null;
   favorite: boolean;
+  /** Marked "für Discord": the vault's Discord bot may see it (logins and notes only). */
+  discord?: boolean;
   notes: string;
   /** Free labels such as "Bank"; the backend normalises them (see "Tags" in ARCHITECTURE.md). */
   tags: string[];
@@ -93,6 +110,7 @@ export interface LoginListData {
   totp: "";
   hasTotp: boolean;
   passwordRevisedAt: number | null;
+  sso?: SsoData | null;
 }
 
 /** A card without its number and security code. */
@@ -148,6 +166,7 @@ export interface ItemListEntry {
   name: string;
   folderId: string | null;
   favorite: boolean;
+  discord?: boolean;
   notes: string;
   /** Not secret: as stored. */
   tags: string[];
@@ -894,3 +913,16 @@ export type ErrorCode =
   | `io:${string}`
   | `corrupt:${string}`
   | `unsupported:${string}`;
+
+/** The vault's Discord bot (`discord_bot_status`, desktop only). See "Discord bot" in docs/ARCHITECTURE.md. */
+export interface DiscordBotStatus {
+  enabled: boolean;
+  /** Folder the bot file is written to ("" = not chosen). */
+  folder: string;
+  /** Items marked "für Discord" in the file (logins and notes, not trashed). */
+  itemCount: number;
+  /** Last successful write in this session (Unix ms). */
+  lastWrittenAt: number | null;
+  /** Error code of the last write attempt. */
+  lastError: string | null;
+}

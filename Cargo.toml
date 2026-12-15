@@ -4,6 +4,7 @@ members = [
     "crates/keystead-core",
     "crates/keystead-bridge",
     "crates/keystead-tui",
+    "crates/keystead-discord",
     "apps/desktop/src-tauri",
 ]
 

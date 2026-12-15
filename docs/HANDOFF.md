@@ -1756,6 +1756,28 @@ veröffentlichende CI-APK ist mit dem Debug-Schlüssel des Runners signiert,
 der von Lauf zu Lauf wechseln kann: zwischen zwei solchen APKs ggf.
 deinstallieren.
 
+## Neu (2026-12-15): Bitwarden-Bezüge, SSO, Google-Export, Discord-Bot
+
+Wunsch des Besitzers (Sprachanruf, im Chat bestätigt): kein Verweis mehr auf
+Bitwarden als Vorbild (README, CLAUDE.md, ARCHITECTURE angepasst; Import und
+Export von Bitwarden-Dateien bleiben als Funktion). Dazu:
+
+- **Single Sign-On**: `LoginData.sso` (Anbieter, Konto, Organisation), im
+  Editor als Schalter unter den Zugangsdaten, in der Ansicht als eigener
+  Abschnitt; `ItemSummary.sso` gibt der Erweiterung den Anbieter.
+- **Google Passwortmanager**: keine eigene Anbindung (Besitzer: „nicht
+  doppelt“), nur ein Link zu `https://passwords.google.com/options` im
+  Import; die CSV liest der vorhandene Chrome-Import.
+- **Discord-Bot**: Haken „Für den Discord-Bot freigeben“ an Logins/Notizen
+  (`VaultItem.discord`), Einstellungen → Discord-Bot (Schlüssel kopieren,
+  Ordner wählen), der Desktop schreibt `keystead-discord.ksbot` in den
+  Ordner; der Bot in `crates/keystead-discord` (Docker auf dem NAS) liest
+  ihn. Vertrag: „Discord bot“ in ARCHITECTURE. Teilen im Server (Button nur
+  für den Empfänger, läuft ab) oder per DM; Freigaben nur im Speicher.
+- Offen: am Gerät mit echtem Bot-Token prüfen; ältere App-Versionen (Handy
+  vor diesem Stand) verlieren `discord`/`sso` eines Eintrags, wenn sie ihn
+  speichern.
+
 ## Bekannte Grenzen / offene Punkte
 
 - **Zwei-Wege-Sync (Stufe 2b)**:

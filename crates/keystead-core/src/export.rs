@@ -64,6 +64,8 @@ pub fn export_encrypted_with_params(
         // keys never leave it) and a later format version's fields: an
         // export is a standalone version-1 file of items and folders.
         attachments: Default::default(),
+        // The Discord bot's key never leaves the vault.
+        discord_bot: None,
         extra: Default::default(),
     };
     let name = path

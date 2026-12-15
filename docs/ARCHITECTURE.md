@@ -1,7 +1,7 @@
 # Keystead – Architecture & Contracts
 
 Keystead (*Key* + *Homestead* – your keys stay at home) is a local-only
-password manager in the spirit of Bitwarden:
+password manager:
 a desktop app (Tauri 2: Rust backend + React UI), a terminal UI, and a
 Chromium browser extension that talks to the desktop app via Native
 Messaging. **No Keystead server, no account, no cloud service**: the vaults
@@ -51,6 +51,7 @@ an interface here, change every side.
 | `crates/keystead-core` | Crypto, vault file format, storage, model, generator, TOTP, import/export, URL matching, health report, the offline half of the leaked-password check (hashing, answer parsing), the header-only half of the cloud-folder sync (`sync`: copy-in decision, file-name rule, size limit). No UI, no IPC, no networking. |
 | `crates/keystead-bridge` | Browser bridge: protocol types, framing, local socket server (used by the app) & client, native-messaging host runner, host-manifest registration for Chrome/Edge/Brave/Chromium. |
 | `crates/keystead-tui` | Terminal UI (ratatui + crossterm). Library `keystead_tui::run()` + binary `keystead-cli`. |
+| `crates/keystead-discord` | The owner's Discord bot (serenity, rustls; runs in Docker on the NAS): reads the sealed bot file the desktop writes, search/show/share by slash commands. See "Discord bot" and its README. |
 | `apps/desktop` | Tauri 2 app. `src/` = React + TypeScript + Vite frontend, `src-tauri/` = Rust backend: the library `keystead_lib` (`src/lib.rs`, the whole app – also the phone's entry point) and the desktop binary `Keystead` (`src/main.rs`). `src-tauri/tauri.android.conf.json` = the Android overrides of `tauri.conf.json` (merged by Tauri). |
 | `apps/desktop/src-tauri/gen/android` | The Android Studio project from `npx tauri android init` (Gradle, manifest, `MainActivity.kt`), **committed** with its hardening and the app's own folder plugin `KeysteadFolderPlugin.kt` – see "Mobile (Android)". Build output, `keystore.properties`, `tauri.properties` and the files the CLI regenerates are gitignored. |
 | `extension/chrome` | Manifest V3 extension, plain JavaScript (no build step, load unpacked). Embedded into the app at build time (`src-tauri/build.rs`). |
@@ -2586,6 +2587,19 @@ pub fn seal_blob(key: &SecretKey, vault_id: &str, attachment_id: &str, plaintext
 pub fn open_blob(key: &SecretKey, vault_id: &str, attachment_id: &str, blob: &[u8]) -> Result<Zeroizing<Vec<u8>>>; // Corrupt on any mismatch
 pub fn validate_name(name: &str) -> Result<String>; pub fn of_item(data: &VaultData, item_id: &str) -> Vec<AttachmentInfo>;
 pub fn prune(data: &mut VaultData) -> Vec<String> /* ids of the removed entries */; pub fn sweep(dir: &Path, data: &VaultData) -> usize;
+// model (single sign-on, Discord bot) – all #[serde(default)], missing in older payloads
+pub struct SsoData { pub provider: String, pub account: String, pub organization: String } // LoginData.sso: Option<SsoData>; not secret; save_item trims each field, cuts it to SSO_FIELD_MAX_CHARS (200) and drops an all-empty one; ItemSummary.sso = the provider (omitted when None), subtitle = sso.account for a login without username
+// VaultItem.discord: bool – "für Discord": the bot may see the item; VaultItem::normalize clears it for cards and identities
+pub struct DiscordBotConfig { pub key: String /* base64 32 bytes */, pub folder: String } // VaultData.discord_bot: Option<…>; Debug prints the key's length only; never exported
+// UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); disable_discord_bot()
+// discord (see "Discord bot")
+pub const BOT_FILE_NAME: &str = "keystead-discord.ksbot"; pub const BOT_FILE_MAGIC: &[u8; 8] = b"KSBOT\x001\n"; pub const BOT_FILE_VERSION: u32 = 1;
+pub struct BotFile { pub version: u32, pub vault_name: String, pub exported_at: i64, pub items: Vec<BotItem> } // camelCase
+pub struct BotItem { id, kind: BotItemKind /* login | note */, name, folder /* folder name */, tags, favorite, username, password, uris: Vec<String>, totp, notes, sso: Option<SsoData>, updated_at } // Debug without secrets
+pub fn new_key() -> Result<String>; pub fn parse_key(&str) -> Result<SecretKey> /* invalid_input:bot_key */;
+pub fn bot_file(data: &VaultData, vault_name: &str, now: i64) -> BotFile; // logins and notes with discord, not trashed
+pub fn seal_bot_file(key: &str, file: &BotFile) -> Result<Vec<u8>>; pub fn open_bot_file(key: &SecretKey, bytes: &[u8]) -> Result<BotFile>; // corrupt:not_a_bot_file / authentication failed
+pub fn write_bot_file(folder: &Path, key: &str, data: &VaultData, vault_name: &str, now: i64) -> Result<usize>; // atomic; invalid_input:bot_folder
 // model (attachments)
 pub struct AttachmentEntry { pub item_id: String, pub name: String, pub size: u64, pub created_at: i64, pub key: String /* base64 blob key */ } // VaultData.attachments: BTreeMap<attachment id, AttachmentEntry>, #[serde(default)]; Debug prints the key's length only
 pub struct AttachmentInfo { pub id: String, pub item_id: String, pub name: String, pub size: u64, pub created_at: i64 } // camelCase; the key-free view (AttachmentEntry::info(id)) for UI and TUI
@@ -3063,6 +3077,13 @@ history. The bridge's own writes are not affected.
 | `reveal_generated` | `id, pageVaultId` | `string` – the password of one history entry, for an eye toggle; `not_found` for an unknown id |
 | `copy_generated` | `id, pageVaultId` | `null` – copies one history entry like `copy_secret_field`; the password never reaches the webview; `not_found` for an unknown id |
 | `clear_generator_history` † | – | `null` |
+| `discord_bot_status` | `pageVaultId` | `DiscordBotStatus { enabled, folder, itemCount, lastWrittenAt: number \| null, lastError: string \| null }` – the page's vault's Discord bot (see "Discord bot"); never the key. Desktop only |
+| `enable_discord_bot` † | – | `DiscordBotStatus` – turns the bot on with a fresh key (an existing bot keeps key and folder). Desktop only |
+| `disable_discord_bot` † | `deleteFile: boolean` | `DiscordBotStatus` – forgets key and folder (item marks stay); `deleteFile` also removes the bot file in the folder (`io:…`). Desktop only |
+| `set_discord_bot_folder` † | `folder` | `DiscordBotStatus` – the folder the bot file is written to (trimmed); the file follows in the background. `invalid_input:bot_off`. Desktop only |
+| `renew_discord_bot_key` † | – | `DiscordBotStatus` – a fresh key (the bot needs it for every file written from now on). `invalid_input:bot_off`. Desktop only |
+| `copy_discord_bot_key` | `pageVaultId` | `null` – copies the bot key like `copy_secret_field` (sensitive, cleared); the key never reaches the webview. `invalid_input:bot_off`. Desktop only |
+| `write_discord_bot_file` | `pageVaultId` | `DiscordBotStatus` – writes the bot file now and waits for it (`invalid_input:bot_folder` without a folder, `io:…`). Desktop only |
 | `generator_presets` | – | `GeneratorPresets { builtin: GeneratorPreset[], user: GeneratorPreset[], defaultId: string, defaultOptions: GeneratorOptions }` – the built-in presets in display order (`name` is an English fallback; the UI translates by id), the user's presets (`settings.generatorPresets`), the default preset's id and its options (`Settings::default_generator_options`) |
 | `save_generator_preset` | `id: string \| null, name, options: GeneratorOptions` | `{ id, presets: GeneratorPresets }` – `id` `null`: a new user preset with a fresh UUID v4 (at most 50, else `invalid_input:presets_too_many`); otherwise replaces name and options of that user preset (`not_found`; a built-in id → `invalid_input:preset_id`). Name trimmed, 1–40 characters (`preset_name_required` / `preset_name_too_long`); a name another user preset has (case-insensitive) → `preset_name_taken`; options normalised (`GeneratorOptions::normalized`, the generator's codes). Saved to `settings.json` |
 | `delete_generator_preset` | `id` | `GeneratorPresets` – removes a user preset (`not_found`; a built-in id → `invalid_input:preset_id`); if it was the default, the default becomes `"standard"` |
@@ -4812,9 +4833,40 @@ The extension's security model and file roles are in
   left), ↑/↓/Enter to pick and fill, settings screen (`chrome.storage.local`
   `settings`: `autoCopyTotp`, `suggestPasswords`).
 
+## Discord bot (`keystead_core::discord`, `src-tauri/src/discord_bot.rs`, `crates/keystead-discord`)
+
+The owner's own Discord bot, run in Docker on their NAS, shows logins in
+Discord and shares them with other Discord users. It never sees the vault,
+its key or the master password:
+
+* **Marking:** the editor's "Für den Discord-Bot freigeben" sets
+  `VaultItem.discord` (logins and notes only). Older builds drop the flag
+  when they save the item (no item-level unknown-field round trip).
+* **Bot file:** with a bot (`VaultData.discord_bot`: random 32-byte key +
+  folder) the desktop app writes `<folder>/keystead-discord.ksbot`:
+  `BOT_FILE_MAGIC` ‖ nonce ‖ XChaCha20-Poly1305(JSON `BotFile`), AAD = the
+  magic, written atomically. It holds only the marked, non-trashed logins
+  and notes – password, TOTP seed and notes included, since the bot shows
+  them. Rewritten when the open vault's revision changes: right after every
+  change (`Core::mutate_with` → `discord_bot::refresh`, sealed under the
+  state lock, written on a thread of its own) and by a check every 30 s
+  (changes from a sync). Only the desktop writes it; the phone keeps the
+  config untouched. Write errors are logged without secrets and shown in
+  Settings → Discord-Bot (`lastError`).
+* **Key:** never in the webview. `copy_discord_bot_key` copies it as a
+  sensitive value; the user gives it to the bot as `KEYSTEAD_BOT_KEY`.
+  `renew_discord_bot_key` replaces it (after a leak). Turning the bot off
+  forgets key and folder and deletes the file.
+* **Bot** (`crates/keystead-discord`, own README): reads the file with the
+  key, reloads it when it changes, answers only `KEYSTEAD_OWNER_IDS`
+  (ephemeral replies: search, show, TOTP), and shares a login with another
+  user on the owner's command – in the server through a button only the
+  recipient can use (expiring), or as a DM. Discord is not end-to-end
+  encrypted: what the bot shows passes through Discord.
+
 ## UI/UX principles (desktop + extension)
 
-* Look & feel of a modern password manager (Bitwarden/1Password-like):
+* Look & feel of a modern password manager:
   left sidebar (Alle Elemente, Favoriten, Typen, Ordner, Tags, Papierkorb,
   Werkzeuge: Generator, Sicherheitsbericht), middle item list with search,
   right detail pane. Edit inline in the detail pane. The phone (and any

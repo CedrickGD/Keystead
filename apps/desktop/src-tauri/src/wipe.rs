@@ -27,6 +27,10 @@ impl Wipe for VaultItem {
             for u in &mut l.uris {
                 u.uri.zeroize();
             }
+            if let Some(sso) = l.sso.as_mut() {
+                sso.account.zeroize();
+                sso.organization.zeroize();
+            }
         }
         if let Some(c) = self.card.as_mut() {
             for s in [
@@ -121,6 +125,7 @@ mod tests {
                 }],
                 totp: "JBSWY3DPEHPK3PXP".into(),
                 password_revised_at: None,
+                sso: None,
             }),
             card: Some(CardData {
                 number: "4111111111111111".into(),

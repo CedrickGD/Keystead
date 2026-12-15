@@ -14,7 +14,7 @@
 //! `crate::attachments`).
 
 use keystead_core::model::{
-    AttachmentInfo, FieldKind, IdentityData, ItemType, LoginUri, VaultItem,
+    AttachmentInfo, FieldKind, IdentityData, ItemType, LoginUri, SsoData, VaultItem,
 };
 use keystead_core::totp::{self, TotpCode};
 use keystead_core::{Error as CoreError, UnlockedVault};
@@ -52,6 +52,8 @@ pub struct ItemListEntry {
     pub name: String,
     pub folder_id: Option<String>,
     pub favorite: bool,
+    /// Marked "für Discord" (the vault's bot may see it).
+    pub discord: bool,
     pub notes: String,
     pub tags: Vec<String>,
     pub login: Option<LoginListData>,
@@ -98,6 +100,8 @@ pub struct LoginListData {
     pub totp: Redacted,
     pub has_totp: bool,
     pub password_revised_at: Option<i64>,
+    /// Single sign-on details (not secret).
+    pub sso: Option<SsoData>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -167,6 +171,7 @@ impl ItemListEntry {
             name: item.name.clone(),
             folder_id: item.folder_id.clone(),
             favorite: item.favorite,
+            discord: item.discord,
             notes: item.notes.clone(),
             tags: item.tags.clone(),
             login: item.login.as_ref().map(|l| LoginListData {
@@ -177,6 +182,7 @@ impl ItemListEntry {
                 totp: Redacted,
                 has_totp: !l.totp.trim().is_empty(),
                 password_revised_at: l.password_revised_at,
+                sso: l.sso.clone(),
             }),
             card: item.card.as_ref().map(|c| CardListData {
                 cardholder_name: c.cardholder_name.clone(),
@@ -235,6 +241,10 @@ impl Wipe for ItemListEntry {
             l.username.zeroize();
             for u in &mut l.uris {
                 u.uri.zeroize();
+            }
+            if let Some(sso) = l.sso.as_mut() {
+                sso.account.zeroize();
+                sso.organization.zeroize();
             }
         }
         if let Some(c) = self.card.as_mut() {
@@ -583,6 +593,11 @@ mod tests {
             }],
             totp: "JBSWY3DPEHPK3PXP".into(),
             password_revised_at: None,
+            sso: Some(keystead_core::model::SsoData {
+                provider: "Microsoft".into(),
+                account: "alice@firma.de".into(),
+                organization: "Firma".into(),
+            }),
         });
         login.fields = vec![
             CustomField {
@@ -706,6 +721,8 @@ mod tests {
         assert_eq!(login["username"], "alice");
         assert_eq!(login["uris"][0]["match"], "domain");
         assert!(login["passwordRevisedAt"].is_i64());
+        assert_eq!(login["sso"]["provider"], "Microsoft");
+        assert_eq!(value["discord"], false);
         assert_eq!(value["type"], "login");
         assert_eq!(value["tags"], serde_json::json!(["Finanzen", "Privat"]));
         // The exact key set: a new field of `VaultItem` must be added here
@@ -724,6 +741,7 @@ mod tests {
                 "card",
                 "createdAt",
                 "deletedAt",
+                "discord",
                 "favorite",
                 "fields",
                 "folderId",

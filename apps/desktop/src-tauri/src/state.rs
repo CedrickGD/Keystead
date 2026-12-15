@@ -855,6 +855,11 @@ impl Core {
             // read.
             self.request_mirror(&vault_id);
         }
+        #[cfg(desktop)]
+        if result.is_ok() || reloaded {
+            // The Discord bot's file, if the revision changed.
+            crate::discord_bot::refresh(self);
+        }
         Ok(result?)
     }
 

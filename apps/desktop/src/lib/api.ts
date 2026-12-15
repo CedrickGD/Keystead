@@ -4,6 +4,7 @@
 // in ./mock.ts instead.
 
 import type {
+  DiscordBotStatus,
   AppInfo,
   BrowserId,
   BrowserStatus,
@@ -213,6 +214,14 @@ export const api = {
   /** Copies one history entry as sensitive in the backend; the value never reaches the page. */
   copyGenerated: (id: string) => call<null>("copy_generated", { id, pageVaultId }),
   clearGeneratorHistory: () => call<null>("clear_generator_history", { pageVaultId }),
+  // Discord bot (desktop). The key never reaches the page: `copyDiscordBotKey` copies it in the backend.
+  discordBotStatus: () => call<DiscordBotStatus>("discord_bot_status", { pageVaultId }),
+  enableDiscordBot: () => call<DiscordBotStatus>("enable_discord_bot", { pageVaultId }),
+  disableDiscordBot: (deleteFile: boolean) => call<DiscordBotStatus>("disable_discord_bot", { deleteFile, pageVaultId }),
+  setDiscordBotFolder: (folder: string) => call<DiscordBotStatus>("set_discord_bot_folder", { folder, pageVaultId }),
+  renewDiscordBotKey: () => call<DiscordBotStatus>("renew_discord_bot_key", { pageVaultId }),
+  copyDiscordBotKey: () => call<null>("copy_discord_bot_key", { pageVaultId }),
+  writeDiscordBotFile: () => call<DiscordBotStatus>("write_discord_bot_file", { pageVaultId }),
   /** Built-in and user presets, the default preset and its options. */
   generatorPresets: () => call<GeneratorPresets>("generator_presets"),
   /** `id` null: a new user preset; otherwise replaces name and options of that user preset. */

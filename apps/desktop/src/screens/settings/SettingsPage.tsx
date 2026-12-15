@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
+  Bot,
   Check,
   CircleCheck,
   Cloud,
@@ -63,6 +64,7 @@ import { useUpdateErrorText } from "../../components/UpdateBanner";
 import { useUpdate } from "../../state/update";
 import { ChangeMasterPasswordDialog, DeleteVaultDialog, ExportDialog, RecoveryKeyDialog } from "./dialogs";
 import { WebsiteIconsSetting } from "./WebsiteIconsSetting";
+import { DiscordBotSection } from "./DiscordBotSection";
 import { useFolderSync } from "../../state/sync";
 import { useDeviceUnlock } from "../../state/deviceUnlock";
 import { useMirror } from "../../state/mirror";
@@ -93,7 +95,7 @@ import { SmbDialog } from "../../components/SmbDialog";
 // Layout helpers
 // ---------------------------------------------------------------------------
 
-function SettingsSection({
+export function SettingsSection({
   id,
   title,
   description,
@@ -1655,6 +1657,7 @@ export function SettingsPage({ initialSection, items }: { initialSection?: strin
     phone: desktop,
     browser: desktop,
     data: desktop && !info.readOnly,
+    discord: desktop && !info.readOnly,
     advanced: desktop,
     vault: desktop || !info.readOnly,
   };
@@ -1671,6 +1674,7 @@ export function SettingsPage({ initialSection, items }: { initialSection?: strin
     { id: "phone", label: t("settings.phoneShort"), icon: <Smartphone />, hidden: !shown.phone },
     { id: "browser", label: t("settings.browserShort"), icon: <Plug />, hidden: !shown.browser },
     { id: "data", label: t("settings.data"), icon: <Upload />, hidden: !shown.data },
+    { id: "discord", label: t("discord.short"), icon: <Bot />, hidden: !shown.discord },
     { id: "advanced", label: t("settings.advanced"), icon: <Wrench />, hidden: !shown.advanced },
     { id: "vault", label: t("settings.vault"), icon: <LockKeyhole />, hidden: !shown.vault },
     { id: "about", label: t("settings.aboutShort"), icon: <Info /> },
@@ -1770,6 +1774,7 @@ export function SettingsPage({ initialSection, items }: { initialSection?: strin
           {shown.phone && <PhoneSection />}
           {shown.browser && <BrowserSection />}
           {shown.data && <ImportExportSection />}
+          {shown.discord && <DiscordBotSection />}
           {shown.advanced && <AdvancedSection />}
           {shown.vault && <VaultSection items={items} />}
           <AboutSection />

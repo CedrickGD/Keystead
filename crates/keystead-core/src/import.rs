@@ -1046,6 +1046,7 @@ fn csv_bitwarden_row(row: &Row, folders: &mut FolderSet) -> Option<VaultItem> {
             uris,
             totp,
             password_revised_at: None,
+            sso: None,
         }),
         ..Default::default()
     };
@@ -1081,6 +1082,7 @@ fn csv_firefox_row(row: &Row) -> Option<VaultItem> {
             },
             totp: String::new(),
             password_revised_at: changed,
+            sso: None,
         }),
         created_at: created,
         updated_at: changed.unwrap_or(created),
@@ -1141,6 +1143,7 @@ fn csv_generic_row(row: &Row, folders: &mut FolderSet) -> Option<VaultItem> {
             uris: split_uris_single(&url),
             totp,
             password_revised_at: None,
+            sso: None,
         }),
         ..Default::default()
     };
@@ -1488,6 +1491,7 @@ fn bw_item(obj: &Map<String, Value>, out: &mut ParsedImport) {
                 uris,
                 totp: get_str(login, "totp"),
                 password_revised_at: timestamp(login.get("passwordRevisionDate")),
+                sso: None,
             });
             item.password_history = obj
                 .get("passwordHistory")

@@ -18,14 +18,16 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::attachments::{self, ATTACHMENTS_PER_ITEM_MAX, ATTACHMENT_MAX_BYTES};
 use crate::crypto::{self, SecretKey};
+use crate::discord;
 use crate::error::{Error, Result};
 use crate::format::{self, VaultFile};
 use crate::icons;
 use crate::import::{self, ConflictMode, ImportPlan, ImportReport};
 use crate::matching;
 use crate::model::{
-    now_ms, AttachmentEntry, AttachmentInfo, Folder, GeneratedPassword, GeneratedPasswordInfo,
-    ItemSummary, ItemType, PasswordHistoryEntry, VaultData, VaultInfo, VaultItem,
+    now_ms, AttachmentEntry, AttachmentInfo, DiscordBotConfig, Folder, GeneratedPassword,
+    GeneratedPasswordInfo, ItemSummary, ItemType, PasswordHistoryEntry, VaultData, VaultInfo,
+    VaultItem,
 };
 use crate::sync::{self, SyncHead};
 use crate::util;
@@ -233,6 +235,25 @@ fn has_tag(tags: &[String], tag: &str) -> bool {
 /// case-insensitively (the first spelling stays) and the order is kept.
 /// A tag longer than [`TAG_MAX_CHARS`] → `invalid_input:tag_too_long`;
 /// more than [`TAGS_MAX`] distinct tags → `invalid_input:tags_too_many`.
+/// Longest single sign-on field (provider, account, organisation).
+pub const SSO_FIELD_MAX_CHARS: usize = 200;
+
+/// Trims the single sign-on fields of a login, shortens each to
+/// [`SSO_FIELD_MAX_CHARS`] and drops an all-empty one.
+fn normalize_sso(item: &mut VaultItem) {
+    let Some(login) = item.login.as_mut() else {
+        return;
+    };
+    if let Some(sso) = login.sso.as_mut() {
+        for field in [&mut sso.provider, &mut sso.account, &mut sso.organization] {
+            *field = truncate_chars(field.trim(), SSO_FIELD_MAX_CHARS);
+        }
+        if sso.provider.is_empty() && sso.account.is_empty() && sso.organization.is_empty() {
+            login.sso = None;
+        }
+    }
+}
+
 pub(crate) fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for tag in tags {
@@ -421,6 +442,7 @@ impl UnlockedVault {
         item.name = validate_name(&item.name, "name")?;
         item.tags = normalize_tags(std::mem::take(&mut item.tags))?;
         item.normalize();
+        normalize_sso(&mut item);
         let now = now_ms();
         self.mutate(move |data| Ok(store_item(data, item, now)))
     }
@@ -552,6 +574,74 @@ impl UnlockedVault {
                 },
             );
             data.generator_history.truncate(GENERATOR_HISTORY_MAX);
+            Ok(())
+        })
+    }
+
+    /// The vault's Discord bot (see [`crate::discord`]), if any.
+    pub fn discord_bot(&self) -> Option<&DiscordBotConfig> {
+        self.data.discord_bot.as_ref()
+    }
+
+    /// Turns the Discord bot on with a fresh key (a bot that is already on
+    /// keeps its key and folder). Returns the key.
+    pub fn enable_discord_bot(&mut self) -> Result<String> {
+        if let Some(bot) = &self.data.discord_bot {
+            return Ok(bot.key.clone());
+        }
+        let key = discord::new_key()?;
+        let stored = key.clone();
+        self.mutate(move |data| {
+            data.discord_bot = Some(DiscordBotConfig {
+                key: stored.clone(),
+                folder: String::new(),
+            });
+            Ok(())
+        })?;
+        Ok(key)
+    }
+
+    /// Gives the Discord bot a fresh key: the bot on the NAS can no longer
+    /// read files written from now on until it gets the new one. Not on →
+    /// `invalid_input:bot_off`.
+    pub fn renew_discord_bot_key(&mut self) -> Result<String> {
+        if self.data.discord_bot.is_none() {
+            return Err(Error::invalid("bot_off"));
+        }
+        let key = discord::new_key()?;
+        let stored = key.clone();
+        self.mutate(move |data| {
+            if let Some(bot) = data.discord_bot.as_mut() {
+                bot.key = stored.clone();
+            }
+            Ok(())
+        })?;
+        Ok(key)
+    }
+
+    /// Sets the folder the bot file is written to (trimmed; "" = none).
+    /// Not on → `invalid_input:bot_off`.
+    pub fn set_discord_bot_folder(&mut self, folder: &str) -> Result<()> {
+        if self.data.discord_bot.is_none() {
+            return Err(Error::invalid("bot_off"));
+        }
+        let folder = folder.trim().to_owned();
+        self.mutate(move |data| {
+            if let Some(bot) = data.discord_bot.as_mut() {
+                bot.folder = folder.clone();
+            }
+            Ok(())
+        })
+    }
+
+    /// Turns the Discord bot off (forgets its key and folder; the item marks
+    /// stay). An existing bot file is not touched here.
+    pub fn disable_discord_bot(&mut self) -> Result<()> {
+        if self.data.discord_bot.is_none() {
+            return Ok(());
+        }
+        self.mutate(|data| {
+            data.discord_bot = None;
             Ok(())
         })
     }

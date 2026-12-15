@@ -151,6 +151,20 @@ fn build_app(background: bool) -> tauri::Result<tauri::App> {
             crate::generator::reveal_generated,
             crate::generator::copy_generated,
             crate::generator::clear_generator_history,
+            #[cfg(desktop)]
+            crate::discord_bot::discord_bot_status,
+            #[cfg(desktop)]
+            crate::discord_bot::enable_discord_bot,
+            #[cfg(desktop)]
+            crate::discord_bot::disable_discord_bot,
+            #[cfg(desktop)]
+            crate::discord_bot::set_discord_bot_folder,
+            #[cfg(desktop)]
+            crate::discord_bot::renew_discord_bot_key,
+            #[cfg(desktop)]
+            crate::discord_bot::copy_discord_bot_key,
+            #[cfg(desktop)]
+            crate::discord_bot::write_discord_bot_file,
             crate::generator::generator_presets,
             crate::generator::save_generator_preset,
             crate::generator::delete_generator_preset,
@@ -410,6 +424,8 @@ fn setup(app: &AppHandle, background: bool) {
         update::spawn_background_checks(app.clone(), &core);
         // Website icons: fetched in the background while a vault is open.
         crate::icons::spawn_scheduler(&core);
+        // The Discord bot's file: rewritten when a sync changed the vault.
+        crate::discord_bot::spawn_checker(&core);
     }
 
     // Start hidden for `--background` (native host) and "start in tray" –

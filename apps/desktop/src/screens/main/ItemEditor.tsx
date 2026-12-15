@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, Folder as FolderIcon, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
-import type { CardData, CustomField, FieldKind, IdentityData, LoginData, UriMatch, VaultItem } from "../../lib/types";
+import type { CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
+import { SSO_PROVIDERS } from "../../lib/types";
 import { api } from "../../lib/api";
 import { CARD_BRANDS, detectCardBrand, hostOf } from "../../lib/utils";
 import { useT } from "../../i18n";
 import { usePwnedErrorText } from "../../state/breaches";
 import { Avatar } from "../../components/Avatar";
 import { iconHost } from "../../lib/icons";
-import { Button, Field, PasswordInput, Select, Switch } from "../../components/Controls";
+import { Button, Checkbox, Field, PasswordInput, Select, Switch } from "../../components/Controls";
 import { GeneratorPopover } from "../../components/GeneratorPopover";
 import { StrengthMeter } from "../../components/StrengthMeter";
 import { TYPE_ICONS } from "./ItemList";
@@ -207,6 +208,8 @@ function LoginFields({
         />
       </EditSection>
 
+      <SsoFields sso={login.sso ?? null} onChange={(sso) => onChange({ sso })} />
+
       <EditSection
         title={t("field.websites")}
         aside={
@@ -262,6 +265,64 @@ function LoginFields({
         </div>
       </EditSection>
     </>
+  );
+}
+
+function SsoFields({ sso, onChange }: { sso: SsoData | null; onChange: (sso: SsoData | null) => void }) {
+  const { t } = useT();
+  const listId = useId();
+  const providerId = useId();
+  const on = sso !== null;
+  const value = sso ?? { provider: "", account: "", organization: "" };
+  const patch = (p: Partial<SsoData>) => onChange({ ...value, ...p });
+  return (
+    <EditSection
+      title={t("sso.title")}
+      aside={
+        <Switch
+          checked={on}
+          onChange={(checked) => onChange(checked ? { provider: "Microsoft", account: "", organization: "" } : null)}
+          label={t("sso.toggle")}
+        />
+      }
+    >
+      {!on && <div className="field-hint">{t("sso.offHint")}</div>}
+      {on && (
+        <>
+          <Field label={t("sso.provider")} htmlFor={providerId}>
+            <input
+              id={providerId}
+              className="input"
+              list={listId}
+              value={value.provider}
+              onChange={(e) => patch({ provider: e.target.value })}
+              placeholder="Microsoft"
+              maxLength={200}
+              autoComplete="off"
+            />
+            <datalist id={listId}>
+              {SSO_PROVIDERS.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </Field>
+          <TextField
+            label={t("sso.account")}
+            value={value.account}
+            onChange={(account) => patch({ account })}
+            placeholder={t("sso.accountPlaceholder")}
+            inputMode="email"
+          />
+          <TextField
+            label={t("sso.organization")}
+            value={value.organization}
+            onChange={(organization) => patch({ organization })}
+            placeholder={t("sso.organizationPlaceholder")}
+          />
+          <div className="field-hint">{t("sso.hint")}</div>
+        </>
+      )}
+    </EditSection>
   );
 }
 
@@ -738,6 +799,14 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
         )}
 
         <TagsEditor tags={draft.tags} suggestions={knownTags} onChange={(tags) => set({ tags })} />
+        {(draft.type === "login" || draft.type === "note") && (
+          <EditSection title={t("discord.section")}>
+            <Checkbox checked={!!draft.discord} onChange={(discord) => set({ discord })}>
+              {t("discord.share")}
+            </Checkbox>
+            <div className="field-hint">{t("discord.shareHint")}</div>
+          </EditSection>
+        )}
         <CustomFieldsEditor fields={draft.fields} onChange={(fields) => set({ fields })} />
       </div>
 

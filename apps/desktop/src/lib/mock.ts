@@ -98,6 +98,7 @@
 
 import type {
   AppInfo,
+  DiscordBotStatus,
   BrowserId,
   BrowserInfo,
   BrowserStatus,
@@ -913,6 +914,15 @@ function normalizeItem(input: VaultItem): VaultItem {
       postalCode: "", city: "", state: "", country: "", username: "",
     };
   if (item.type !== "login") item.passwordHistory = [];
+  // Like the core: only logins and notes reach the Discord bot; an empty SSO block is dropped.
+  item.discord = (item.type === "login" || item.type === "note") && !!item.discord;
+  if (item.login?.sso) {
+    const sso = item.login.sso;
+    sso.provider = sso.provider.trim();
+    sso.account = sso.account.trim();
+    sso.organization = sso.organization.trim();
+    if (!sso.provider && !sso.account && !sso.organization) item.login.sso = null;
+  }
   return item;
 }
 
@@ -968,6 +978,20 @@ function entryOf(vault: MockVault, item: VaultItem) {
 }
 
 /** The open vault if it is the page's one (`pageVaultId`), otherwise `locked`. */
+const mockDiscordBots = new Map<string, { folder: string; writtenAt: number | null }>();
+
+function discordBotStatus(vault: MockVault): DiscordBotStatus {
+  const bot = mockDiscordBots.get(vault.info.id);
+  const itemCount = vault.data.items.filter((i) => i.discord && !i.deletedAt && (i.type === "login" || i.type === "note")).length;
+  return {
+    enabled: !!bot,
+    folder: bot?.folder ?? "",
+    itemCount,
+    lastWrittenAt: bot?.writtenAt ?? null,
+    lastError: null,
+  };
+}
+
 function pageVault(args: Record<string, unknown>): MockVault {
   const vault = openVault();
   if (optStr(args, "pageVaultId") !== vault.info.id) fail("locked");
@@ -1979,6 +2003,41 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
     case "clear_generator_history":
       pageVault(args).data.generatorHistory = [];
       return null;
+
+    // Discord bot (desktop): an in-memory stand-in; no file is written.
+    case "discord_bot_status":
+      return discordBotStatus(pageVault(args));
+    case "enable_discord_bot": {
+      const vault = pageVault(args);
+      mockDiscordBots.set(vault.info.id, mockDiscordBots.get(vault.info.id) ?? { folder: "", writtenAt: null });
+      return discordBotStatus(vault);
+    }
+    case "disable_discord_bot": {
+      const vault = pageVault(args);
+      mockDiscordBots.delete(vault.info.id);
+      return discordBotStatus(vault);
+    }
+    case "set_discord_bot_folder": {
+      const vault = pageVault(args);
+      const bot = mockDiscordBots.get(vault.info.id) ?? fail("invalid_input:bot_off");
+      bot.folder = str(args, "folder").trim();
+      bot.writtenAt = bot.folder ? Date.now() : null;
+      return discordBotStatus(vault);
+    }
+    case "renew_discord_bot_key":
+      if (!mockDiscordBots.has(pageVault(args).info.id)) fail("invalid_input:bot_off");
+      return discordBotStatus(pageVault(args));
+    case "copy_discord_bot_key":
+      if (!mockDiscordBots.has(pageVault(args).info.id)) fail("invalid_input:bot_off");
+      await copyText("bm90LWEtcmVhbC1rZXktZGVtby1vbmx5LWRlbW8tb25seQ==", true);
+      return null;
+    case "write_discord_bot_file": {
+      const vault = pageVault(args);
+      const bot = mockDiscordBots.get(vault.info.id);
+      if (!bot?.folder) fail("invalid_input:bot_folder");
+      bot.writtenAt = Date.now();
+      return discordBotStatus(vault);
+    }
 
     case "generator_presets":
       return generatorPresets();

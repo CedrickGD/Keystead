@@ -27,6 +27,11 @@ pub struct VaultData {
     /// the vault file is written as format version 2 while this map is not
     /// empty. Missing in older payloads → empty. Never exported or imported.
     pub attachments: BTreeMap<String, AttachmentEntry>,
+    /// The Discord bot of this vault (see [`crate::discord`]): its key and
+    /// the folder the desktop app writes the bot file to. `None` = no bot.
+    /// Missing in older payloads → `None`; older builds keep it as an
+    /// unknown key. Never exported or imported.
+    pub discord_bot: Option<DiscordBotConfig>,
     /// Top-level payload keys this build does not know (a later format
     /// version's fields), kept as they are and written back with every save
     /// so that opening such a vault here never loses them. Not exported.
@@ -44,6 +49,29 @@ pub struct UnknownFields(pub BTreeMap<String, serde_json::Value>);
 impl std::fmt::Debug for UnknownFields {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+/// The Discord bot of a vault ([`VaultData::discord_bot`]).
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiscordBotConfig {
+    /// Base64 (standard, padded) of the random 32-byte key the bot file is
+    /// sealed with ([`crate::discord::seal_bot_file`]). The bot on the NAS
+    /// gets it once as `KEYSTEAD_BOT_KEY`.
+    pub key: String,
+    /// Folder the desktop app writes [`crate::discord::BOT_FILE_NAME`] to
+    /// after every change (e.g. a share of the NAS). Empty = not chosen yet.
+    pub folder: String,
+}
+
+impl std::fmt::Debug for DiscordBotConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never print the key.
+        f.debug_struct("DiscordBotConfig")
+            .field("key_len", &self.key.len())
+            .field("folder", &self.folder)
+            .finish()
     }
 }
 
@@ -156,6 +184,10 @@ pub struct VaultItem {
     /// most `vault::TAGS_MAX` of at most `vault::TAG_MAX_CHARS` characters
     /// each. Missing in older payloads → empty.
     pub tags: Vec<String>,
+    /// The vault's Discord bot may see this item ("für Discord"): it goes
+    /// into the bot file ([`crate::discord`]). Only logins and notes are
+    /// written there. Missing in older payloads → false.
+    pub discord: bool,
     pub notes: String,
     /// Present (Some) iff `item_type == Login`.
     pub login: Option<LoginData>,
@@ -183,6 +215,24 @@ pub struct LoginData {
     pub totp: String,
     /// Unix ms of the last password change (None if never changed after creation).
     pub password_revised_at: Option<i64>,
+    /// Set for a login that signs in through single sign-on (Microsoft,
+    /// Google, Okta …): which provider and account. The password may then
+    /// be empty; `uris` lists the sites that use this sign-in. Missing in
+    /// older payloads → `None`.
+    pub sso: Option<SsoData>,
+}
+
+/// Single sign-on details of a login ([`LoginData::sso`]). Not secret.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SsoData {
+    /// Identity provider as the user names it, e.g. "Microsoft", "Google",
+    /// "Okta" (trimmed, at most 100 characters).
+    pub provider: String,
+    /// Account used at the provider, e.g. "max@firma.de".
+    pub account: String,
+    /// Organisation / tenant, e.g. "Firma GmbH" or "firma.onmicrosoft.com".
+    pub organization: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -346,6 +396,9 @@ pub struct ItemSummary {
     pub favorite: bool,
     pub has_totp: bool,
     pub folder_id: Option<String>,
+    /// Single sign-on provider of a login ("Microsoft"), omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sso: Option<String>,
     /// Website icon as a `data:image/png;base64,…` URL. Only filled in by
     /// the desktop app's browser bridge for a few rows (omitted otherwise).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -364,6 +417,7 @@ impl std::fmt::Debug for ItemSummary {
             .field("favorite", &self.favorite)
             .field("has_totp", &self.has_totp)
             .field("folder_id", &self.folder_id)
+            .field("sso", &self.sso)
             .field("icon_len", &self.icon.as_ref().map(String::len))
             .finish()
     }
@@ -427,6 +481,10 @@ impl VaultItem {
         if self.item_type != ItemType::Login {
             self.password_history.clear();
         }
+        // Only logins and notes reach the Discord bot.
+        if !matches!(self.item_type, ItemType::Login | ItemType::Note) {
+            self.discord = false;
+        }
     }
 
     /// Login username (empty for other types).
@@ -445,7 +503,7 @@ impl VaultItem {
             ItemType::Login => {
                 let login = self.login.as_ref();
                 (
-                    login.map(|l| l.username.clone()).unwrap_or_default(),
+                    login.map(login_subtitle).unwrap_or_default(),
                     login
                         .and_then(|l| l.uris.first())
                         .map(|u| u.uri.clone())
@@ -477,8 +535,24 @@ impl VaultItem {
             favorite: self.favorite,
             has_totp,
             folder_id: self.folder_id.clone(),
+            sso: self
+                .login
+                .as_ref()
+                .and_then(|l| l.sso.as_ref())
+                .map(|s| s.provider.trim().to_owned())
+                .filter(|p| !p.is_empty()),
             icon: None,
         }
+    }
+}
+
+/// The username, or for a single sign-on login without one the account
+/// at the provider.
+fn login_subtitle(login: &LoginData) -> String {
+    let username = login.username.trim();
+    match &login.sso {
+        Some(sso) if username.is_empty() => sso.account.trim().to_owned(),
+        _ => login.username.clone(),
     }
 }
 
@@ -662,6 +736,42 @@ mod tests {
         }
         assert_eq!(ident.summary().subtitle, "Max Muster");
         assert_eq!(VaultItem::new(ItemType::Note, "n").summary().subtitle, "");
+    }
+
+    /// A single sign-on login shows its account and provider; payloads
+    /// without `sso` / `discord` / `discordBot` open with the defaults.
+    #[test]
+    fn sso_and_discord_fields() {
+        let mut item = VaultItem::new(ItemType::Login, "Firma");
+        assert!(item.summary().sso.is_none());
+        if let Some(l) = item.login.as_mut() {
+            l.sso = Some(SsoData {
+                provider: " Microsoft ".into(),
+                account: "max@firma.de".into(),
+                organization: "Firma GmbH".into(),
+            });
+        }
+        let s = item.summary();
+        assert_eq!(s.subtitle, "max@firma.de");
+        assert_eq!(s.sso.as_deref(), Some("Microsoft"));
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["sso"], "Microsoft");
+        let v = serde_json::to_value(&item).unwrap();
+        assert_eq!(v["login"]["sso"]["provider"], " Microsoft ");
+        assert_eq!(v["discord"], false);
+
+        let old: VaultItem =
+            serde_json::from_str(r#"{"type":"login","name":"n","login":{"username":"u"}}"#)
+                .unwrap();
+        assert!(!old.discord);
+        assert!(old.login.unwrap().sso.is_none());
+        let plain: VaultData = serde_json::from_str(r#"{"items":[]}"#).unwrap();
+        assert!(plain.discord_bot.is_none());
+        let cfg = DiscordBotConfig {
+            key: "c2VjcmV0".into(),
+            folder: "/nas".into(),
+        };
+        assert!(!format!("{cfg:?}").contains("c2VjcmV0"));
     }
 
     #[test]
