@@ -255,5 +255,8 @@
   "ssoWith": {"message": "Sign in with $PROVIDER$", "placeholders": {"provider": {"content": "$1"}}},
   "ssoAccount": {"message": "$PROVIDER$ account (email)", "placeholders": {"provider": {"content": "$1"}}},
   "ssoAddHint": {"message": "You sign in here with $PROVIDER$ – Keystead remembers the site and account, no password needed.", "placeholders": {"provider": {"content": "$1"}}},
-  "passwordOptional": {"message": "Password (optional)"}
+  "passwordOptional": {"message": "Password (optional)"},
+  "csSsoRow": {"message": "Sign in with $PROVIDER$", "placeholders": {"provider": {"content": "$1"}}},
+  "csSsoUse": {"message": "You sign in here with $PROVIDER$ – click the highlighted $NAME$ button.", "placeholders": {"provider": {"content": "$1"}, "name": {"content": "$1"}}},
+  "csSsoUseNoButton": {"message": "You sign in here with $PROVIDER$ – use “Sign in with $NAME$” on the page.", "placeholders": {"provider": {"content": "$1"}, "name": {"content": "$1"}}}
 }

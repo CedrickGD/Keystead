@@ -98,6 +98,12 @@ test("icon-only buttons by their class / data attributes", () => {
   assert.equal(clicked(`<button id="t" type="button" data-provider="discord" class="oauth"></button>`), "Discord");
 });
 
+test("icon-only provider tiles like Epic Games' login page", () => {
+  assert.equal(clicked(`<div><button type="button" class="social" data-testid="login-with-google"><img id="t" src="g.svg" alt=""></button></div>`), "Google");
+  assert.equal(clicked(`<a id="t" href="https://www.epicgames.com/id/login/apple?prompt=x"><span></span></a>`), "Apple");
+  assert.equal(clicked(`<button id="t" type="button" aria-label="Mit Facebook anmelden"></button>`), "Facebook");
+});
+
 test("a bare provider name inside a sign-in block", () => {
   assert.equal(
     clicked(`<div><p>Or sign in with</p><div><button id="t" type="button">Google</button><button type="button">Apple</button></div></div>`),

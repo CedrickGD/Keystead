@@ -436,13 +436,15 @@ async function releasableLogin(itemId, pageUrl) {
   const parsed = parseWebUrl(pageUrl);
   if (!parsed) throw new BridgeError("not_fillable");
   const matches = await call("logins_for_url", { url: pageUrl });
-  if (!Array.isArray(matches) || !matches.some((m) => m && m.id === itemId)) throw new BridgeError("not_found");
+  const match = Array.isArray(matches) ? matches.find((m) => m && m.id === itemId) : null;
+  if (!match) throw new BridgeError("not_found");
   const login = await call("get_login", { itemId });
   const uris = Array.isArray(login?.uris) ? login.uris : [];
   if (parsed.protocol === "http:" && !uris.some((u) => typeof u === "string" && /^http:\/\//i.test(u.trim()))) {
     throw new BridgeError("insecure");
   }
-  return login;
+  // "Sign in with Google": the provider (not secret), for the page's hint when there is nothing to fill.
+  return { ...login, sso: typeof match.sso === "string" && match.sso ? match.sso : null };
 }
 
 /**
@@ -456,6 +458,7 @@ async function releaseLogin(itemId, pageUrl) {
     credentials: {
       username: typeof login?.username === "string" ? login.username : "",
       password: typeof login?.password === "string" ? login.password : "",
+      sso: login.sso,
     },
     hasTotp: !!login?.totp && typeof login.totp === "object",
   };
@@ -1108,7 +1111,12 @@ const contentHandlers = {
         state: "unlocked",
         insecure: url.protocol === "http:",
         suggest: suggestPasswords,
-        matches: matches.map((m) => ({ id: m.id, name: String(m.name ?? ""), username: String(m.subtitle ?? "") })),
+        matches: matches.map((m) => ({
+          id: m.id,
+          name: String(m.name ?? ""),
+          username: String(m.subtitle ?? ""),
+          sso: typeof m.sso === "string" && m.sso ? m.sso : null,
+        })),
       };
     } catch (err) {
       return { state: stateForError(errorCode(err)), suggest: suggestPasswords, matches: [] };

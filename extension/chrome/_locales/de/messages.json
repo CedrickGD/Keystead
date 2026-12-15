@@ -255,5 +255,8 @@
   "ssoWith": {"message": "Mit $PROVIDER$ anmelden", "placeholders": {"provider": {"content": "$1"}}},
   "ssoAccount": {"message": "$PROVIDER$-Konto (E-Mail)", "placeholders": {"provider": {"content": "$1"}}},
   "ssoAddHint": {"message": "Du meldest dich hier über $PROVIDER$ an – Keystead merkt sich Seite und Konto, ein Passwort ist nicht nötig.", "placeholders": {"provider": {"content": "$1"}}},
-  "passwordOptional": {"message": "Passwort (optional)"}
+  "passwordOptional": {"message": "Passwort (optional)"},
+  "csSsoRow": {"message": "Mit $PROVIDER$ anmelden", "placeholders": {"provider": {"content": "$1"}}},
+  "csSsoUse": {"message": "Hier meldest du dich mit $PROVIDER$ an – klicke auf den markierten $NAME$-Button.", "placeholders": {"provider": {"content": "$1"}, "name": {"content": "$1"}}},
+  "csSsoUseNoButton": {"message": "Hier meldest du dich mit $PROVIDER$ an – nutze „Mit $NAME$ anmelden“ auf der Seite.", "placeholders": {"provider": {"content": "$1"}, "name": {"content": "$1"}}}
 }

@@ -565,6 +565,9 @@
     .bar > svg { width: 28px; height: 28px; flex: none; }
     .bar .texts { gap: 1px; }
     .bar .title { font-weight: 600; font-size: 13.5px; }
+    .sso-ring { position: fixed; left: 0; top: 0; border: 3px solid #3b5bdb; border-radius: 12px; box-shadow: 0 0 0 4px rgba(59, 91, 219, 0.25); pointer-events: none; animation: sso-pulse 1s ease-in-out infinite alternate; }
+    @keyframes sso-pulse { from { opacity: 1; } to { opacity: 0.45; } }
+    .dd .user .sso-logo, .item .user .sso-logo { display: inline-block; vertical-align: -2px; margin-right: 4px; }
     .bar .title .sso-logo { display: inline-block; vertical-align: -2px; margin-right: 6px; }
     .sso-letter { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: #64748b; color: #fff; font-weight: 700; }
     .bar .detail { color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1190,7 +1193,10 @@
       item.tabIndex = -1;
       item.setAttribute("role", "option");
       const texts = el("span", "texts");
-      texts.append(el("span", "name", match.name || match.username || "—"), el("span", "user", match.username || t("csNoUsername")));
+      const sub = match.username || (match.sso ? t("csSsoRow", [match.sso]) : t("csNoUsername"));
+      const user = el("span", "user", sub);
+      if (match.sso && Sso) user.prepend(Sso.logo(match.sso, 12));
+      texts.append(el("span", "name", match.name || match.username || "—"), user);
       item.append(avatar(match.name || match.username), texts, el("span", "fill-hint", t("csFill")), dwellRing());
       item.addEventListener("mousemove", () => highlight(i));
       item.addEventListener("click", (ev) => {
@@ -1277,7 +1283,7 @@
       const credentials = await send({ type: "cs:fill-request", itemId: match.id });
       const form = Forms.formForElement(refreshForms(), field);
       const filled = form ? fillStored(form, credentials) : 0;
-      if (!filled) toast(t("csFillFailed"));
+      if (!filled) fillFailed(credentials);
     } catch (err) {
       toast(errorMessage(err.code));
     }
@@ -1681,6 +1687,65 @@
   let toastTicker = 0;
 
   /** Shows a short message at the top right; returns its text node (or null). */
+  /**
+   * Nothing was filled. A "Sign in with Google" login has nothing to fill
+   * (no password; the site's own e-mail field is not the Google account):
+   * point at the page's Google button instead of reporting an error.
+   */
+  function fillFailed(credentials) {
+    const provider = typeof credentials?.sso === "string" ? credentials.sso : "";
+    if (!provider) {
+      toast(t("csFillFailed"));
+      return;
+    }
+    const button = ssoButton(provider);
+    toast(t(button ? "csSsoUse" : "csSsoUseNoButton", [provider]), { duration: 6000, icon: Sso ? Sso.logo(provider, 18) : null });
+    if (button) pointAt(button);
+  }
+
+  /** The page's "Sign in with <provider>" control (also Google's button iframe), or null. */
+  function ssoButton(provider) {
+    if (!Sso) return null;
+    const visible = (node) => {
+      const r = node.getBoundingClientRect();
+      return r.width > 4 && r.height > 4;
+    };
+    if (Sso.sameProvider(provider, "Google")) {
+      const frame = [...document.querySelectorAll('iframe[src^="https://accounts.google.com/gsi/"]')].find(visible);
+      if (frame) return frame;
+    }
+    const candidates = document.querySelectorAll('a[href], button, [role="button"], [role="link"], input[type="submit"], input[type="button"]');
+    for (const node of candidates) {
+      if (visible(node) && Sso.sameProvider(Sso.detectClick(node, location.href), provider)) return node;
+    }
+    return null;
+  }
+
+  /** Scrolls `target` into view and rings it for a few seconds (in our own layer, the page is untouched). */
+  function pointAt(target) {
+    try {
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch {
+      // ignore
+    }
+    const root = ensureUi();
+    const ring = el("div", "sso-ring");
+    root.append(ring);
+    raiseUi(true);
+    const follow = () => {
+      const r = target.getBoundingClientRect();
+      ring.style.width = `${Math.round(r.width + 12)}px`;
+      ring.style.height = `${Math.round(r.height + 12)}px`;
+      place(ring, r.left - 6, r.top - 6);
+    };
+    follow();
+    const timer = setInterval(follow, 100);
+    setTimeout(() => {
+      clearInterval(timer);
+      ring.remove();
+    }, 4000);
+  }
+
   function toast(text, { duration = 4500, icon = null } = {}) {
     if (!text || !alive) return null;
     const root = ensureUi();
@@ -2086,7 +2151,7 @@
     sendResponse({ hasForm: true });
     send({ type: "cs:fill-request", nonce: msg.nonce })
       .then((credentials) => {
-        if (!fillStored(form, credentials, options)) toast(t("csFillFailed"));
+        if (!fillStored(form, credentials, options)) fillFailed(credentials);
       })
       .catch((err) => {
         if (err.code === "insecure") toast(t("csInsecureBlocked"));
