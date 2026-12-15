@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Check,
+  ExternalLink,
   CreditCard,
   Folder as FolderIcon,
   FolderPlus,
+  Globe,
   IdCard,
   KeyRound,
   Layers,
@@ -31,18 +33,21 @@ function NavItem({
   count,
   active,
   onClick,
+  trailing,
 }: {
   icon: ReactNode;
   label: string;
   count?: number;
   active: boolean;
   onClick: () => void;
+  trailing?: ReactNode;
 }) {
   return (
     <button type="button" className={`nav-item ${active ? "active" : ""}`} onClick={onClick} aria-current={active ? "page" : undefined}>
       {icon}
       <span className="nav-label truncate">{label}</span>
       {count !== undefined && count > 0 && <span className="nav-count">{count}</span>}
+      {trailing}
     </button>
   );
 }
@@ -129,6 +134,7 @@ export function Sidebar({
   onDeleteFolder,
   onRenameTag,
   onDeleteTag,
+  onOpenDashboard,
 }: {
   vaultName: string;
   view: View;
@@ -146,6 +152,8 @@ export function Sidebar({
   onDeleteFolder: (folder: Folder) => void;
   onRenameTag: (tag: string, name: string) => void;
   onDeleteTag: (tag: string) => void;
+  /** "Im Browser öffnen" (desktop only: the browser dashboard). */
+  onOpenDashboard?: () => void;
 }) {
   const { t } = useT();
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -375,6 +383,9 @@ export function Sidebar({
             active={view.kind === "health"}
             onClick={() => onNavigate({ kind: "health" })}
           />
+          {onOpenDashboard && (
+            <NavItem icon={<Globe />} label={t("nav.dashboard")} active={false} onClick={onOpenDashboard} trailing={<ExternalLink className="nav-external" />} />
+          )}
         </div>
       </nav>
 

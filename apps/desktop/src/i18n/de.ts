@@ -69,6 +69,7 @@ export const de = {
   "error.unsupported.data_dir_override": "Der Speicherort ist über die Umgebungsvariable KEYSTEAD_DATA_DIR festgelegt.",
   "error.unsupported.update_portable": "Diese Keystead-Version (ZIP) aktualisiert sich nicht selbst. Lade die neue Version herunter.",
   "error.unsupported.update_platform": "Für dieses System gibt es kein automatisches Update. Lade die neue Version herunter.",
+  "error.unsupported.dashboard_demo": "Das Browser-Dashboard gibt es nur in der installierten App, nicht in der Demo.",
   "error.unsupported.unknown_format": "Dieses Dateiformat wird nicht erkannt. Unterstützt werden CSV-Exporte aus Chrome, Edge, Firefox und Bitwarden, Bitwarden JSON (unverschlüsselt), Keystead-Exporte und VaultX-1.x-Tresore.",
   "error.unsupported.bitwarden_encrypted": "Verschlüsselte Bitwarden-Exporte werden nicht unterstützt – bitte in Bitwarden als „JSON“ (unverschlüsselt) oder CSV exportieren.",
   "error.unsupported.file_too_large": "Die Datei ist zu groß (höchstens 50 MB).",
@@ -534,6 +535,7 @@ export const de = {
   "nav.tools": "Werkzeuge",
   "nav.generator": "Generator",
   "nav.health": "Sicherheitsbericht",
+  "nav.dashboard": "Im Browser öffnen",
   "nav.settings": "Einstellungen",
   "nav.openMenu": "Menü öffnen",
 

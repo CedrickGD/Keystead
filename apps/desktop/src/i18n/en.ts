@@ -69,6 +69,7 @@ export const en: Record<MessageKey, string> = {
   "error.unsupported.data_dir_override": "The data location is set by the KEYSTEAD_DATA_DIR environment variable.",
   "error.unsupported.update_portable": "This copy of Keystead (ZIP) doesn't update itself. Download the new version.",
   "error.unsupported.update_platform": "There is no automatic update for this system. Download the new version.",
+  "error.unsupported.dashboard_demo": "The browser dashboard is only in the installed app, not in the demo.",
   "error.unsupported.unknown_format": "This file format is not recognised. Supported are CSV exports from Chrome, Edge, Firefox and Bitwarden, Bitwarden JSON (unencrypted), Keystead exports and VaultX 1.x vaults.",
   "error.unsupported.bitwarden_encrypted": "Encrypted Bitwarden exports are not supported – please export from Bitwarden as “JSON” (unencrypted) or CSV.",
   "error.unsupported.file_too_large": "The file is too large (50 MB at most).",
@@ -516,6 +517,7 @@ export const en: Record<MessageKey, string> = {
   "nav.tools": "Tools",
   "nav.generator": "Generator",
   "nav.health": "Security report",
+  "nav.dashboard": "Open in browser",
   "nav.settings": "Settings",
   "nav.openMenu": "Open menu",
 

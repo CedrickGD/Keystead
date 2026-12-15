@@ -164,6 +164,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* "Im Browser öffnen": a small arrow – it leaves the app. */
+.nav-item .nav-external {
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
 .nav-item.active .nav-count {
   color: var(--accent-text);
 }

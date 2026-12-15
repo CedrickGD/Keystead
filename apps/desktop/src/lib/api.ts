@@ -215,6 +215,8 @@ export const api = {
   copyGenerated: (id: string) => call<null>("copy_generated", { id, pageVaultId }),
   clearGeneratorHistory: () => call<null>("clear_generator_history", { pageVaultId }),
   // Discord bot (desktop). The key never reaches the page: `copyDiscordBotKey` copies it in the backend.
+  /** Opens the browser dashboard (desktop; the app opens the browser itself, the link never comes here). */
+  openDashboard: () => call<null>("open_dashboard"),
   discordBotStatus: () => call<DiscordBotStatus>("discord_bot_status", { pageVaultId }),
   enableDiscordBot: () => call<DiscordBotStatus>("enable_discord_bot", { pageVaultId }),
   disableDiscordBot: (deleteFile: boolean) => call<DiscordBotStatus>("disable_discord_bot", { deleteFile, pageVaultId }),

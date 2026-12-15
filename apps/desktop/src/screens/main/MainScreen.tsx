@@ -227,6 +227,15 @@ export function MainScreen() {
     });
   };
 
+  // The app opens the browser itself: the link (with its key) never comes to the page.
+  const openDashboard = async () => {
+    try {
+      await api.openDashboard();
+    } catch (err) {
+      toast.error(errorText(err));
+    }
+  };
+
   const select = (id: string) => {
     if (id === selectedId && !editing) return;
     void guard(() => setSelectedId(id));
@@ -786,6 +795,7 @@ export function MainScreen() {
           onDeleteFolder={(folder) => void deleteFolder(folder)}
           onRenameTag={(tag, name) => void renameTag(tag, name)}
           onDeleteTag={(tag) => void deleteTag(tag)}
+          onOpenDashboard={mobile ? undefined : () => void openDashboard()}
         />
         {drawerShown && <div className="drawer-scrim" onClick={() => setDrawerOpen(false)} aria-hidden />}
         {view.kind === "vault" && (

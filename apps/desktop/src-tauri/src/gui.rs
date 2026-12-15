@@ -152,6 +152,8 @@ fn build_app(background: bool, after_update: bool) -> tauri::Result<tauri::App> 
             crate::generator::copy_generated,
             crate::generator::clear_generator_history,
             #[cfg(desktop)]
+            crate::dashboard::open_dashboard,
+            #[cfg(desktop)]
             crate::discord_bot::discord_bot_status,
             #[cfg(desktop)]
             crate::discord_bot::enable_discord_bot,

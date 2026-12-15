@@ -3077,6 +3077,7 @@ history. The bridge's own writes are not affected.
 | `reveal_generated` | `id, pageVaultId` | `string` – the password of one history entry, for an eye toggle; `not_found` for an unknown id |
 | `copy_generated` | `id, pageVaultId` | `null` – copies one history entry like `copy_secret_field`; the password never reaches the webview; `not_found` for an unknown id |
 | `clear_generator_history` † | – | `null` |
+| `open_dashboard` | – | `null` – opens the browser dashboard in the system browser (starts its 127.0.0.1 server on first use; the link with its token goes from Rust straight to the browser, never to the webview); `locked` without an open vault. See "Browser dashboard". Desktop only |
 | `discord_bot_status` | `pageVaultId` | `DiscordBotStatus { enabled, folder, shareAll, itemCount, lastWrittenAt: number \| null, lastError: string \| null }` – the page's vault's Discord bot (see "Discord bot"); never the key. Desktop only |
 | `enable_discord_bot` † | – | `DiscordBotStatus` – turns the bot on with a fresh key (an existing bot keeps key and folder). Desktop only |
 | `disable_discord_bot` † | `deleteFile: boolean` | `DiscordBotStatus` – forgets key and folder (item marks stay); `deleteFile` also removes the bot file in the folder (`io:…`). Desktop only |
@@ -4863,6 +4864,55 @@ The extension's security model and file roles are in
   back – on the same site via `cs:pending`; *Speichern* sends `save_login`
   with empty username/password and `sso: { provider }`. Auth0 and Keycloak
   are offered in the editors only (usually the site's own login service).
+
+## Browser dashboard (`src-tauri/src/dashboard.rs`, `src-tauri/dashboard/`)
+
+"Im Browser öffnen" (sidebar, *Werkzeuge*; desktop only) shows the open
+vault in the user's own browser – like the app: search, folders, types, and
+secrets revealed or copied on request. Nothing is edited there.
+
+* **Server:** a plain HTTP/1.1 server on `127.0.0.1` (random port, never
+  another interface), started on the first click, running until the app
+  quits; one thread per connection (at most 16), 10 s timeouts, 16 KB of
+  headers and 8 KB of body at most, `Connection: close`. The page
+  (`index.html`, `app.js`, `app.css`, plain, no build step) is compiled into
+  the binary.
+* **Link and token:** `open_dashboard` makes a session – 256 random bits
+  (base64url), the current lock epoch and the open vault's id – and opens
+  `http://127.0.0.1:<port>/#<token>` with the system browser. The token sits
+  in the fragment (never sent, never in a `Referer`); the page moves it to
+  `sessionStorage` and drops it from the address bar. A second click while
+  the same vault stays unlocked reuses the session (open tabs keep working).
+* **Every `/api/` request** needs `Authorization: Bearer <token>`
+  (constant-time compare; a header other pages cannot send cross-origin
+  without a CORS preflight, which is never answered), the session's lock
+  epoch (a lock or vault switch → `401 expired`: the user opens a fresh link
+  from the app), `Host: 127.0.0.1:<port>` exactly (DNS rebinding → `421`)
+  and, if sent, the dashboard's own `Origin` (`403`). POST bodies must be
+  `application/json`.
+* **API:** `GET /api/vault` → `{ name, folders, items: ItemListEntry[] }`
+  (the redacted list, `secrets::list_entries`); `POST /api/reveal { itemId,
+  field: SecretField }` → `{ value }`; `POST /api/copy { itemId, field }` →
+  `null` (the app copies: cleared after `clipboardClearSeconds`, kept out of
+  the clipboard history); `POST /api/totp { itemId }` → `TotpCode`. All on
+  the session's vault (`pageVaultId`); reveal and copy count as activity
+  (auto-lock timer), the list and TOTP codes do not. Errors: `{ error:
+  <code> }`, `423` while locked.
+* **Responses:** `Cache-Control: no-store`, CSP `default-src 'none';
+  script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src
+  'self'; frame-ancestors 'none'` (no inline scripts or styles), `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP
+  same-origin.
+* **Page:** built with `textContent` only (no vault data becomes HTML), links
+  only for http(s) URIs (`noopener noreferrer`); revealed values hide again
+  after 30 s or on another item; non-secret values (username, URLs) are
+  copied with the browser's clipboard, secrets by the app. It reloads the
+  list every 20 s while visible and shows "Link abgelaufen" / "Tresor
+  gesperrt" when the session ended.
+* **Trust:** like the browser extension's host, anything that runs as the
+  user on this PC and gets the link can read the vault while it is unlocked;
+  the token keeps out other users of the machine, web pages and other
+  devices.
 
 ## Discord bot (`keystead_core::discord`, `src-tauri/src/discord_bot.rs`, `crates/keystead-discord`)
 

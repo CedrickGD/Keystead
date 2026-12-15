@@ -2007,6 +2007,11 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
       pageVault(args).data.generatorHistory = [];
       return null;
 
+    // The browser dashboard needs the real app (its own local server).
+    case "open_dashboard":
+      pageVault(args);
+      return fail("unsupported:dashboard_demo");
+
     // Discord bot (desktop): an in-memory stand-in; no file is written.
     case "discord_bot_status":
       return discordBotStatus(pageVault(args));

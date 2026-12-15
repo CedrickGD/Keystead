@@ -45,6 +45,9 @@ mod commands;
 // The sync server's password (stage 2c, both platforms): DPAPI on Windows,
 // the Android Keystore on the phone, memory only elsewhere.
 mod credentials;
+// "Im Browser öffnen": the open vault in the user's browser (127.0.0.1).
+#[cfg(desktop)]
+mod dashboard;
 // The phone's fingerprint unlock (blobs and flows); platform-neutral, so
 // its unit tests run on the desktop host too.
 #[cfg(any(mobile, test))]
