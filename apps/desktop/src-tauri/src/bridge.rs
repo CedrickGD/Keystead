@@ -11,7 +11,7 @@ use keystead_bridge::{
     PairedClient, PairingRequest, VaultBackend, VaultSummary,
 };
 use keystead_core::generator::{self, GeneratorOptions};
-use keystead_core::model::{ItemSummary, ItemType, LoginUri, UriMatch, VaultItem};
+use keystead_core::model::{ItemSummary, ItemType, LoginUri, SsoData, UriMatch, VaultItem};
 use keystead_core::totp::{self, TotpCode};
 use keystead_core::{matching, Error as CoreError, UnlockedVault};
 
@@ -305,6 +305,7 @@ impl VaultBackend for Backend {
         url: &str,
         username: &str,
         password: &str,
+        sso: Option<&SsoData>,
     ) -> Result<String, BridgeError> {
         let core = self.core()?;
         let name = if name.trim().is_empty() {
@@ -316,6 +317,8 @@ impl VaultBackend for Backend {
         if let Some(login) = item.login.as_mut() {
             login.username = username.to_owned();
             login.password = password.to_owned();
+            // `save_item` trims, caps and drops an all-empty block.
+            login.sso = sso.cloned();
             if !url.trim().is_empty() {
                 login.uris.push(LoginUri {
                     uri: url.trim().to_owned(),
@@ -664,9 +667,28 @@ mod tests {
         core.mutate_for_page(Some(&work_id), |v| v.save_item(item.clone()))
             .unwrap();
         backend
-            .save_login("", "https://example.org/login", "bob", "pw")
+            .save_login("", "https://example.org/login", "bob", "pw", None)
             .unwrap();
         assert_eq!(core.read(|v| v.items().len()).unwrap(), 2);
+        // "Sign in with Google": stored as a single sign-on login without a password.
+        let sso = SsoData {
+            provider: " Google ".into(),
+            account: "bob@gmail.com".into(),
+            organization: String::new(),
+        };
+        let sso_id = backend
+            .save_login("", "https://forum.example.org", "", "", Some(&sso))
+            .unwrap();
+        let stored = core
+            .read(|v| v.item(&sso_id).and_then(|i| i.login.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.password, "");
+        assert_eq!(
+            stored.sso.unwrap().provider,
+            "Google",
+            "trimmed by save_item"
+        );
 
         core.lock(None);
         let locked = core.mutate_for_page(Some(&work_id), |v| v.empty_trash());

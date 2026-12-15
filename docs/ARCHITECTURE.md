@@ -2588,7 +2588,7 @@ pub fn open_blob(key: &SecretKey, vault_id: &str, attachment_id: &str, blob: &[u
 pub fn validate_name(name: &str) -> Result<String>; pub fn of_item(data: &VaultData, item_id: &str) -> Vec<AttachmentInfo>;
 pub fn prune(data: &mut VaultData) -> Vec<String> /* ids of the removed entries */; pub fn sweep(dir: &Path, data: &VaultData) -> usize;
 // model (single sign-on, Discord bot) – all #[serde(default)], missing in older payloads
-pub struct SsoData { pub provider: String, pub account: String, pub organization: String } // LoginData.sso: Option<SsoData>; not secret; save_item trims each field, cuts it to SSO_FIELD_MAX_CHARS (200) and drops an all-empty one; ItemSummary.sso = the provider (omitted when None), subtitle = sso.account for a login without username
+pub struct SsoData { pub provider: String, pub account: String, pub organization: String } // LoginData.sso: Option<SsoData>; not secret; the UI (lib/sso.ts, components/ProviderLogo.tsx) offers the known providers as logo chips ("Anmelden mit": Passwort, Google, Apple, Microsoft, Facebook, GitHub, X, Discord, Amazon, LinkedIn, Okta, Auth0, Keycloak, Andere = free text), shows the logo in list rows and the item view, searches provider/account/organization, and links a single sign-on login to the provider account entry (a non-SSO login for the provider's own site – accounts.google.com … – whose username is sso.account, or the only one there when no account is noted) and back ("Damit meldest du dich an bei"); save_item trims each field, cuts it to SSO_FIELD_MAX_CHARS (200) and drops an all-empty one; ItemSummary.sso = the provider (omitted when None), subtitle = sso.account for a login without username
 // VaultItem.discord: bool – "für Discord": the bot may see the item; VaultItem::normalize clears it for cards and identities
 pub struct DiscordBotConfig { pub key: String /* base64 32 bytes */, pub folder: String, pub share_all: bool /* every login and note, not only the marked ones */ } // VaultData.discord_bot: Option<…>; Debug prints the key's length only; never exported
 // UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); set_discord_bot_share_all(bool); disable_discord_bot(); add_discord_items(&[discord::BotRequest]) -> Result<usize> /* what the owner entered through the bot; like import_items, marked `discord` */
@@ -4478,7 +4478,7 @@ Error codes: `not_paired`, `pairing_denied`, `locked`, `wrong_password`, `not_fo
 | `get_totp` | yes, unlocked | `itemId` | `TotpCode` |
 | `generate_password` | yes | `options?` (GeneratorOptions partial), `remember?: bool` | `string` – every option the request does not set comes from the app's default generator preset (see below); stored in the generator history if unlocked – unless `remember: false`: a preview, not stored, no user activity. The current extension sends `remember: false` on every request (extensions up to 2.0.0 only for page suggestions): the popup's own options in full, or no `options` / `{}` for the default preset |
 | `remember_generated` | yes, unlocked | `password` (1–1024 chars) | `null` – adds a password the user used from a preview (extension: copied in the popup, filled into a page from the popup / context menu / shortcut, a suggestion taken, saved in a new login) to the open vault's generator history; the newest entry is not added twice |
-| `save_login` | yes, unlocked | `name, url, username, password` | `{ id }` (creates new login) |
+| `save_login` | yes, unlocked | `name, url, username, password, sso?: SsoData` | `{ id }` (creates new login). `sso`: a "Sign in with Google / Apple / …" login – then `password` may be empty; without `sso` (or with an empty `sso.provider`) an empty password is `invalid_request`. Older apps ignore `sso` |
 | `update_password` | yes, unlocked | `itemId, password` | `{ id }` |
 | `check_login_password` | yes, unlocked | `itemId, password` | `bool` – whether `password` equals the stored password (the secret is never returned; used for the save/update prompt) |
 | `copy_field` | yes, unlocked | `itemId, field: "password"\|"totp"` | `{ remaining: number\|null }` – the **app** copies the field (seconds a TOTP code stays valid, `null` for passwords); the secret is not sent to the browser |
@@ -4677,7 +4677,7 @@ pub trait VaultBackend: Send + Sync + 'static {   // implemented by the desktop 
     fn generate_password(&self, options: GeneratorOptions) -> Result<String, BridgeError>; // + stored in the history if unlocked
     fn preview_password(&self, options: GeneratorOptions) -> Result<String, BridgeError> { /* default: core generator, not stored */ }
     fn remember_generated(&self, password: &str) -> Result<(), BridgeError> { /* default: Err(InvalidRequest) */ }
-    fn save_login(&self, name: &str, url: &str, username: &str, password: &str) -> Result<String, BridgeError>;
+    fn save_login(&self, name: &str, url: &str, username: &str, password: &str, sso: Option<&SsoData>) -> Result<String, BridgeError>;
     fn update_password(&self, item_id: &str, password: &str) -> Result<String, BridgeError>;
     fn copy_secret(&self, text: &str) -> Result<(), BridgeError> { /* default: core clipboard::copy_secret, clipboardClearSeconds from settings.json */ }
     fn copy_field(&self, item_id: &str, field: CopyField) -> Result<Option<u32>, BridgeError> { /* default: get_login/get_totp + copy_secret; the app reads and copies in one step (lock epoch) */ }
@@ -4836,6 +4836,33 @@ The extension's security model and file roles are in
   the service worker calls `get_totp` and passes on only period and seconds
   left), ↑/↓/Enter to pick and fill, settings screen (`chrome.storage.local`
   `settings`: `autoCopyTotp`, `suggestPasswords`).
+  A single sign-on login (`ItemSummary.sso`) shows the provider's logo and
+  name in its row; *Login hinzufügen* has an "Anmelden mit" row (password or
+  Google, Apple, Microsoft, Facebook, GitHub, X, Discord, Amazon, LinkedIn,
+  Okta): with a provider the e-mail field is the account at the provider
+  (`sso.account`, `username` empty) and the password is optional
+  (`popup:save-login` with `sso`).
+* **"Sign in with …" detection** (`lib/sso.js`, classic script before
+  `content.js`; also imported by the popup and the service worker): a
+  trusted click on a page's provider button – its label ("Sign in with
+  Google", "Mit Apple anmelden", "Continue with Microsoft" …, ≤ 80 chars,
+  sign-in wording *and* a provider), its link (the provider's sign-in page:
+  accounts.google.com, appleid.apple.com, login.microsoftonline.com,
+  github.com/login/oauth …; or the site's own endpoint: `/auth/google`,
+  `?connection=github`), an icon-only button's class/id/data attributes,
+  or a bare provider name inside a short "sign in" block – and any click in
+  Google's button iframe (accounts.google.com/gsi/) sends `cs:sso-click
+  { provider }` (once per 5 s per provider; the click then does not count
+  as a form submit). The service worker (`handleSsoClick`) uses the tab's
+  top URL, skips the provider's own sites and "never" sites, asks
+  `logins_for_url` and does nothing if a login with that provider
+  (`Sso.sameProvider`: case, "Twitter" = "X") exists for the site, else
+  stores a pending prompt `kind: "sso"` (no secret) bound to the open vault
+  like a captured password. The save bar ("„Mit Google anmelden“ in
+  Keystead speichern?") shows at once or – after the provider sent the user
+  back – on the same site via `cs:pending`; *Speichern* sends `save_login`
+  with empty username/password and `sso: { provider }`. Auth0 and Keycloak
+  are offered in the editors only (usually the site's own login service).
 
 ## Discord bot (`keystead_core::discord`, `src-tauri/src/discord_bot.rs`, `crates/keystead-discord`)
 

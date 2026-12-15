@@ -8,6 +8,7 @@
 import { t, uiLanguage } from "./lib/i18n.js";
 import { icon, logo } from "./lib/icons.js";
 import { createApi } from "./lib/popup-api.js";
+import "./lib/sso.js"; // classic script: defines globalThis.KeysteadSso
 import {
   CHARSET_INPUT_MAX_CHARS,
   CHAR_CLASSES,
@@ -1049,7 +1050,14 @@ function showUnlocked(status, initialTab = "page") {
         "div",
         { class: "row-text" },
         h("div", { class: "row-name", text: item.name || item.subtitle || "—", title: item.name }),
-        h("div", { class: "row-sub", text: item.subtitle || t("noUsername"), title: item.subtitle }),
+        item.sso
+          ? h(
+              "div",
+              { class: "row-sub row-sso", title: t("ssoWith", [item.sso]) },
+              Sso.logo(item.sso, 12),
+              h("span", { text: item.subtitle ? `${item.sso} · ${item.subtitle}` : t("ssoWith", [item.sso]) }),
+            )
+          : h("div", { class: "row-sub", text: item.subtitle || t("noUsername"), title: item.subtitle }),
       ),
       canFill ? copyButtons : null,
       actions,
@@ -1887,6 +1895,38 @@ async function showSettings(ctx) {
 // Add login
 // ---------------------------------------------------------------------------
 
+const Sso = globalThis.KeysteadSso;
+/** The providers the add form offers (Auth0 / Keycloak are set in the app). */
+const ADD_PROVIDERS = ["Google", "Apple", "Microsoft", "Facebook", "GitHub", "X", "Discord", "Amazon", "LinkedIn", "Okta"];
+
+/**
+ * "Anmelden mit": password (default) or a provider. Returns { node, value() }
+ * and calls `onChange(provider | "")`.
+ */
+function ssoPicker(onChange) {
+  let value = "";
+  const choices = [["", h("span", { class: "sso-pw" }, icon("key"))], ...ADD_PROVIDERS.map((p) => [p, Sso.logo(p, 18)])];
+  const buttons = choices.map(([provider, glyph]) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "sso-choice",
+        "aria-pressed": provider === value ? "true" : "false",
+        title: provider ? t("ssoWith", [provider]) : t("ssoPassword"),
+        "aria-label": provider ? t("ssoWith", [provider]) : t("ssoPassword"),
+        onclick: () => {
+          value = provider;
+          for (const b of buttons) b.setAttribute("aria-pressed", b === buttons[choices.findIndex(([p]) => p === provider)] ? "true" : "false");
+          onChange(value);
+        },
+      },
+      glyph,
+    ),
+  );
+  return { node: h("div", { class: "sso-picker", role: "group", "aria-labelledby": "add-sso-label" }, buttons), value: () => value };
+}
+
 function showAddLogin(ctx) {
   const info = ctx.tabInfo?.web ? ctx.tabInfo : null;
   const name = h("input", { class: "input", id: "add-name", type: "text", autocomplete: "off", spellcheck: "false" });
@@ -1910,6 +1950,16 @@ function showAddLogin(ctx) {
   const secret = secretInput({ id: "add-pass", "aria-label": t("password") }, [generateBtn]);
   passwordInput = secret.input;
   const error = h("p", { class: "field-error", role: "alert", hidden: true });
+  const userLabel = h("label", { for: "add-user", text: t("username") });
+  const passLabel = h("label", { for: "add-pass", text: t("password") });
+  const ssoHint = h("p", { class: "field-hint", hidden: true });
+  const picker = ssoPicker((provider) => {
+    // A single sign-on login: the email is the account at the provider, the password optional.
+    userLabel.textContent = provider ? t("ssoAccount", [provider]) : t("username");
+    passLabel.textContent = provider ? t("passwordOptional") : t("password");
+    ssoHint.textContent = provider ? t("ssoAddHint", [provider]) : "";
+    ssoHint.hidden = !provider;
+  });
 
   const back = () => showUnlocked({ state: "unlocked", vaultName: ctx.vaultName, vaultId: ctx.vaultId }, "page");
   const saveButton = button(t("save"), { kind: "primary", type: "submit" });
@@ -1927,7 +1977,8 @@ function showAddLogin(ctx) {
           name.focus();
           return;
         }
-        if (!secret.input.value) {
+        const provider = picker.value();
+        if (!secret.input.value && !provider) {
           error.textContent = t("passwordRequired");
           error.hidden = false;
           secret.input.focus();
@@ -1938,9 +1989,10 @@ function showAddLogin(ctx) {
           await api.saveLogin({
             name: name.value.trim(),
             url: url.value.trim(),
-            username: username.value.trim(),
+            username: provider ? "" : username.value.trim(),
             password: secret.input.value,
             generated: generated !== "" && secret.input.value === generated,
+            sso: provider ? { provider, account: username.value.trim(), organization: "" } : null,
           });
           toast(t("saved"));
           back();
@@ -1955,8 +2007,9 @@ function showAddLogin(ctx) {
     },
     field(t("name"), "add-name", name),
     field(t("website"), "add-url", url),
-    field(t("username"), "add-user", username),
-    field(t("password"), "add-pass", secret.wrap),
+    h("div", { class: "field" }, h("span", { class: "label", id: "add-sso-label", text: t("ssoSignInWith") }), picker.node, ssoHint),
+    h("div", { class: "field" }, userLabel, username),
+    h("div", { class: "field" }, passLabel, secret.wrap),
     error,
   );
   saveButton.setAttribute("form", "add-form");

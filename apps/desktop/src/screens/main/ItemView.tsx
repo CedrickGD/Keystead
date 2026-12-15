@@ -34,6 +34,8 @@ import { TotpValue, useItemTotp } from "../../components/Totp";
 import { useRevealedAttachment } from "../../components/useRevealedAttachment";
 import { useBreaches } from "../../state/breaches";
 import { FieldRow, SecretFieldRow, Section } from "./FieldRow";
+import { ProviderLogo } from "../../components/ProviderLogo";
+import { accountEntryFor, accountProviderOf, ssoUsersOf } from "../../lib/sso";
 import { TYPE_ICONS } from "./ItemList";
 
 // The item list holds no secrets (`ItemListEntry`): every secret row fetches
@@ -308,10 +310,38 @@ function Notes({ item }: { item: ItemListEntry }) {
   );
 }
 
-function LoginBody({ item }: { item: ItemListEntry }) {
+/** A row that opens another vault entry (the provider account, a site that signs in with it). */
+function LinkedItem({ item, onOpen }: { item: ItemListEntry; onOpen: (id: string) => void }) {
+  const host = iconHost(item);
+  // A site that signs in with the account: its address; the account entry: its username.
+  const sub = (item.login?.sso ? host : item.login?.username) || item.login?.sso?.account || host || "";
+  return (
+    <button type="button" className="sso-link" onClick={() => onOpen(item.id)}>
+      <Avatar name={item.name} type={item.type} size="sm" site={host} />
+      <span className="sso-link-text">
+        <span className="truncate">{item.name}</span>
+        {sub && <span className="sso-link-sub truncate">{sub}</span>}
+      </span>
+      <ChevronRight />
+    </button>
+  );
+}
+
+function LoginBody({
+  item,
+  items,
+  onOpenItem,
+}: {
+  item: ItemListEntry;
+  items: ItemListEntry[];
+  onOpenItem?: (id: string) => void;
+}) {
   const { t } = useT();
   const login = item.login;
   if (!login) return null;
+  const accountEntry = onOpenItem ? accountEntryFor(item, items) : null;
+  const accountProvider = onOpenItem ? accountProviderOf(item) : null;
+  const users = accountProvider ? ssoUsersOf(item, items) : [];
   const uris = login.uris.filter((u) => u.uri.trim());
   const hasCredentials = login.username || login.hasPassword || login.hasTotp;
   return (
@@ -327,10 +357,26 @@ function LoginBody({ item }: { item: ItemListEntry }) {
       )}
       {login.sso && (
         <Section title={t("sso.title")}>
-          <FieldRow label={t("sso.provider")} value={login.sso.provider} copyLabel={t("sso.provider")} />
+          <FieldRow
+            label={t("sso.provider")}
+            value={login.sso.provider}
+            display={
+              <span className="sso-value">
+                <ProviderLogo provider={login.sso.provider} size={18} />
+                {login.sso.provider}
+              </span>
+            }
+            copyLabel={t("sso.provider")}
+          />
           {login.sso.account && <FieldRow label={t("sso.account")} value={login.sso.account} copyLabel={t("sso.account")} />}
           {login.sso.organization && (
             <FieldRow label={t("sso.organization")} value={login.sso.organization} copyLabel={t("sso.organization")} />
+          )}
+          {accountEntry && onOpenItem && (
+            <div className="sso-links">
+              <div className="fieldrow-label">{t("sso.accountEntry", { provider: login.sso.provider })}</div>
+              <LinkedItem item={accountEntry} onOpen={onOpenItem} />
+            </div>
           )}
         </Section>
       )}
@@ -348,6 +394,15 @@ function LoginBody({ item }: { item: ItemListEntry }) {
               />
             );
           })}
+        </Section>
+      )}
+      {users.length > 0 && onOpenItem && accountProvider && (
+        <Section title={t("sso.usedBy")}>
+          <div className="sso-links">
+            {users.map((u) => (
+              <LinkedItem key={u.id} item={u} onOpen={onOpenItem} />
+            ))}
+          </div>
         </Section>
       )}
     </>
@@ -463,6 +518,10 @@ export interface ItemViewProps {
   canSaveAttachments: boolean;
   /** Phone layout: back to the list (an arrow in front of the title). */
   onBack?: () => void;
+  /** All items (single sign-on: the provider account entry and the sites that use it). */
+  items?: ItemListEntry[];
+  /** Opens another item (a linked provider account / site). */
+  onOpenItem?: (id: string) => void;
 }
 
 export function ItemView({
@@ -482,6 +541,8 @@ export function ItemView({
   attachmentsReadOnly,
   canSaveAttachments,
   onBack,
+  items,
+  onOpenItem,
 }: ItemViewProps) {
   const { t, tp, formatDateTime, formatRelative } = useT();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -628,7 +689,7 @@ export function ItemView({
         )}
 
         {!trashed && item.type === "login" && <LeakWarning item={item} onEdit={readOnly ? undefined : onEdit} />}
-        {item.type === "login" && <LoginBody item={item} />}
+        {item.type === "login" && <LoginBody item={item} items={items ?? []} onOpenItem={trashed ? undefined : onOpenItem} />}
         {item.type === "card" && <CardBody item={item} />}
         {item.type === "identity" && <IdentityBody item={item} />}
         <Notes item={item} />

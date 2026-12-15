@@ -92,6 +92,8 @@ export function itemSubtitle(item: ItemListEntry): string {
       const login = item.login;
       if (!login) return "";
       if (login.username) return login.username;
+      // "Sign in with Google": the Google account (like the core's summary subtitle).
+      if (login.sso?.account.trim()) return login.sso.account.trim();
       const host = hostOf(login.uris[0]?.uri ?? "");
       return host ?? "";
     }
@@ -141,6 +143,10 @@ export function matchesSearch(item: ItemListEntry, terms: string[]): boolean {
     item.name,
     item.login?.username ?? "",
     ...(item.login?.uris.map((u) => u.uri) ?? []),
+    // "google" finds every "Sign in with Google" login.
+    item.login?.sso?.provider ?? "",
+    item.login?.sso?.account ?? "",
+    item.login?.sso?.organization ?? "",
     item.notes,
     ...item.tags,
     item.card?.brand ?? "",

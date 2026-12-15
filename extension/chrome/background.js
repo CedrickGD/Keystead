@@ -18,6 +18,8 @@ import { parseWebUrl, siteKey, displayHost } from "./lib/sites.js";
 import { extensionUpdateAction, parseVersion } from "./lib/version.js";
 import { openVaultId, pendingVaultState } from "./lib/pending.js";
 import { GENERATED_MAX_CHARS, olderAppIssue, requestOptions, storedOptions } from "./lib/generator.js";
+import "./lib/sso.js"; // classic script: defines globalThis.KeysteadSso
+const Sso = globalThis.KeysteadSso;
 
 const bridge = new NativeBridge();
 // "chrome-extension://<id>" – the root URL without its slash (the same as its
@@ -737,7 +739,56 @@ function publicPending(pending) {
     host: displayHost(pending.host),
     username: pending.username,
     itemName: pending.itemName,
+    provider: pending.provider ?? null,
   };
+}
+
+/**
+ * The user clicked "Sign in with <provider>" on a page: offer to save the
+ * site (the tab's top page – the click may come from the provider's button
+ * iframe) as a single sign-on login, unless the vault has a login with that
+ * provider for the site already. Like a captured password: only while
+ * unlocked, never on "never" sites, bound to the open vault.
+ */
+async function handleSsoClick(msg, sender) {
+  const tabId = sender.tab?.id;
+  const url = parseWebUrl(sender.tab?.url);
+  const provider = Sso.provider(typeof msg.provider === "string" ? msg.provider : "")?.name;
+  if (tabId === undefined || !url || !provider) return { prompt: false };
+  const host = url.hostname;
+  if (Sso.isProviderSite(provider, host) || (await store.isNeverSite(host))) return { prompt: false };
+
+  const vaultBefore = openVaultId(await store.getStatus());
+  let matches;
+  try {
+    matches = loginSummaries(await call("logins_for_url", { url: url.href }, { auto: true }));
+  } catch {
+    return { prompt: false };
+  }
+  if (matches.some((m) => Sso.sameProvider(m.sso, provider))) return { prompt: false }; // already stored
+  const now = await refreshStatus();
+  if (now?.state !== "unlocked") return { prompt: false };
+  const vaultId = openVaultId(now);
+  if (vaultBefore && vaultId !== vaultBefore) return { prompt: false };
+
+  const pending = {
+    id: crypto.randomUUID(),
+    kind: "sso",
+    provider,
+    host,
+    site: siteKey(host),
+    origin: url.origin,
+    username: "",
+    password: "",
+    itemId: null,
+    itemName: "",
+    vaultId,
+    createdAt: Date.now(),
+  };
+  await store.setPending(tabId, pending);
+  // The page usually goes to the provider now: the bar shows when the user is back (cs:pending).
+  notifyTab(tabId, { type: "bg:save-bar", bar: publicPending(pending) }, 0);
+  return { prompt: true };
 }
 
 /** A login was submitted in a frame: decide whether to offer saving or updating it. */
@@ -854,6 +905,14 @@ async function handleSaveDecision(msg, sender) {
       }
       if (pending.kind === "update" && pending.itemId) {
         await call("update_password", { itemId: pending.itemId, password: pending.password });
+      } else if (pending.kind === "sso") {
+        await call("save_login", {
+          name: displayHost(pending.host),
+          url: pending.origin,
+          username: "",
+          password: "",
+          sso: { provider: pending.provider, account: "", organization: "" },
+        });
       } else {
         await call("save_login", {
           name: displayHost(pending.host),
@@ -1020,8 +1079,11 @@ const popupHandlers = {
     const url = requireString(msg.url, 2048).trim();
     const username = requireString(msg.username, 1024).trim();
     const password = requireString(msg.password);
-    if (!name || !password) throw new BridgeError("invalid_request");
-    const result = await call("save_login", { name, url, username, password });
+    // "Sign in with …": the provider (known or free text) instead of a password.
+    const provider = msg.sso ? requireString(msg.sso.provider, 200).trim() : "";
+    const sso = provider ? { provider: Sso.canonicalName(provider), account: requireString(msg.sso.account ?? "", 1024).trim(), organization: "" } : null;
+    if (!name || (!password && !sso)) throw new BridgeError("invalid_request");
+    const result = await call("save_login", sso ? { name, url, username, password, sso } : { name, url, username, password });
     // `generated`: the password is the generator's preview, taken into this new login.
     if (msg.generated === true) await rememberGenerated(password);
     refreshActiveTab().catch(() => undefined);
@@ -1065,6 +1127,7 @@ const contentHandlers = {
     return null;
   },
   "cs:capture": (msg, sender) => handleCapture(msg, sender),
+  "cs:sso-click": (msg, sender) => handleSsoClick(msg, sender),
   "cs:username-step": async (msg, sender) => {
     const username = requireString(msg.username, 1024).trim();
     const url = parseWebUrl(sender.url);
@@ -1215,7 +1278,7 @@ async function injectIntoOpenTabs() {
       .filter((tab) => tab.id !== undefined && !tab.discarded)
       .map((tab) =>
         chrome.scripting
-          .executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["lib/forms.js", "content.js"] })
+          .executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["lib/forms.js", "lib/sso.js", "content.js"] })
           .catch(() => undefined),
       ),
   );

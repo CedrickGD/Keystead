@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import { flushSync } from "react-dom";
 import { ChevronDown, Eye, EyeOff, Folder as FolderIcon, KeyRound, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
 import type { CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
-import { SSO_PROVIDERS } from "../../lib/types";
+import { SSO_PROVIDERS, ssoProvider } from "../../lib/sso";
+import { ProviderLogo } from "../../components/ProviderLogo";
 import { api } from "../../lib/api";
 import { CARD_BRANDS, classNames, detectCardBrand, hostOf } from "../../lib/utils";
 import { useT } from "../../i18n";
@@ -268,44 +269,72 @@ function LoginFields({
   );
 }
 
+/**
+ * "Anmelden mit": a password (no single sign-on) or a provider – the known
+ * ones as logo chips, "Andere" for free text (a company IdP).
+ */
 function SsoFields({ sso, onChange }: { sso: SsoData | null; onChange: (sso: SsoData | null) => void }) {
   const { t } = useT();
-  const listId = useId();
   const providerId = useId();
-  const on = sso !== null;
   const value = sso ?? { provider: "", account: "", organization: "" };
+  const known = sso ? ssoProvider(sso.provider) : null;
+  // A provider the app has no chip for – or "Andere" just picked (still empty).
+  const [other, setOther] = useState(() => sso !== null && !known);
+  const otherOn = sso !== null && (other || !known);
   const patch = (p: Partial<SsoData>) => onChange({ ...value, ...p });
+  const pick = (provider: string | null) => {
+    setOther(false);
+    onChange(provider === null ? null : { ...value, provider });
+  };
   return (
-    <EditSection
-      title={t("sso.title")}
-      aside={
-        <Switch
-          checked={on}
-          onChange={(checked) => onChange(checked ? { provider: "Microsoft", account: "", organization: "" } : null)}
-          label={t("sso.toggle")}
-        />
-      }
-    >
-      {!on && <div className="field-hint">{t("sso.offHint")}</div>}
-      {on && (
+    <EditSection title={t("sso.title")}>
+      <div className="sso-picker" role="group" aria-label={t("sso.title")}>
+        <button type="button" className="sso-choice" aria-pressed={sso === null} onClick={() => pick(null)}>
+          <KeyRound />
+          {t("sso.password")}
+        </button>
+        {SSO_PROVIDERS.map((p) => (
+          <button
+            key={p.name}
+            type="button"
+            className="sso-choice"
+            aria-pressed={!otherOn && known?.name === p.name}
+            onClick={() => pick(p.name)}
+          >
+            <ProviderLogo provider={p.name} />
+            {p.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="sso-choice"
+          aria-pressed={otherOn}
+          onClick={() => {
+            setOther(true);
+            onChange({ ...value, provider: known ? "" : value.provider });
+          }}
+        >
+          <Plus />
+          {t("sso.other")}
+        </button>
+      </div>
+      {sso === null && <div className="field-hint">{t("sso.offHint")}</div>}
+      {sso !== null && (
         <>
-          <Field label={t("sso.provider")} htmlFor={providerId}>
-            <input
-              id={providerId}
-              className="input"
-              list={listId}
-              value={value.provider}
-              onChange={(e) => patch({ provider: e.target.value })}
-              placeholder="Microsoft"
-              maxLength={200}
-              autoComplete="off"
-            />
-            <datalist id={listId}>
-              {SSO_PROVIDERS.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </Field>
+          {otherOn && (
+            <Field label={t("sso.provider")} htmlFor={providerId}>
+              <input
+                id={providerId}
+                className="input"
+                value={value.provider}
+                onChange={(e) => patch({ provider: e.target.value })}
+                placeholder={t("sso.providerPlaceholder")}
+                maxLength={200}
+                autoComplete="off"
+                autoFocus
+              />
+            </Field>
+          )}
           <TextField
             label={t("sso.account")}
             value={value.account}

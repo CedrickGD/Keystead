@@ -16,6 +16,7 @@ const LOGINS = [
   { id: "d1", type: "login", name: "GitHub", subtitle: "max.mustermann@example.com", uri: "https://github.com", favorite: true, hasTotp: true, folderId: null },
   { id: "d2", type: "login", name: "GitHub (Arbeit)", subtitle: "m.mustermann@firma.de", uri: "https://github.com", favorite: false, hasTotp: false, folderId: null },
   { id: "d3", type: "login", name: "GitHub Enterprise", subtitle: "mmustermann", uri: "https://github.com/enterprise", favorite: false, hasTotp: true, folderId: null },
+  { id: "d3b", type: "login", name: "GitHub (Google)", subtitle: "max.mustermann@gmail.com", uri: "https://github.com", favorite: false, hasTotp: false, folderId: null, sso: "Google" },
 ];
 
 const ALL = [

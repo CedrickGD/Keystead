@@ -724,6 +724,8 @@ export function MainScreen() {
           onRemoveAttachment={(attachment) => void removeAttachment(attachment)}
           readOnly={readOnly}
           attachmentsReadOnly={attachmentsReadOnly}
+          items={allItems}
+          onOpenItem={select}
           canSaveAttachments={!mobile}
           onBack={phoneLayout ? () => setSelectedId(null) : undefined}
         />

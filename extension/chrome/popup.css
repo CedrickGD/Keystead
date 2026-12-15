@@ -1966,3 +1966,79 @@ code {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- "Sign in with Google / Apple / …" (lib/sso.js) ---------- */
+
+.field .label {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sso-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sso-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text-1, inherit);
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.sso-choice:hover {
+  border-color: var(--accent);
+}
+
+.sso-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.sso-choice .sso-pw svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sso-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: #64748b;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.row-sso {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.row-sso .sso-logo {
+  flex: none;
+}
+
+.row-sso span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

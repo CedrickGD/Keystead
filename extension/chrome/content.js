@@ -14,6 +14,9 @@
  * - After a login with 2FA was filled the app copies the current code (toast),
  *   and a one-time code field on this or the next page offers
  *   "2FA-Code einfügen".
+ * - A click on a page's "Sign in with Google / Apple / …" button (lib/sso.js)
+ *   is reported; the service worker offers to save the site as a single
+ *   sign-on login (save bar, also after the provider sent the user back).
  * - Fills only after a user gesture (click in our UI, popup button, keyboard
  *   shortcut). The service worker matches the login against the URL of this
  *   frame as known by the browser – nothing the page says is trusted. Clicks
@@ -36,6 +39,8 @@
 
   const Forms = globalThis.KeysteadForms;
   if (!Forms || !globalThis.chrome?.runtime?.id) return;
+  /** Optional: without it (an old injection) no "Sign in with …" detection. */
+  const Sso = globalThis.KeysteadSso ?? null;
 
   // Re-injection after an extension update: replace the previous instance.
   const previous = globalThis.__keysteadContent;
@@ -51,6 +56,8 @@
   const SCAN_THROTTLE_MS = 400;
   const PAGE_INFO_MAX_AGE_MS = 15_000;
   const CAPTURE_DEDUP_MS = 10_000;
+  /** One report per provider click burst (double clicks, popup + redirect). */
+  const SSO_DEDUP_MS = 5_000;
   const SNAPSHOT_TTL_MS = 60_000;
   const BAR_TTL_MS = 2 * 60_000;
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -105,6 +112,7 @@
    */
   let userValues = new WeakMap();
   let lastCapture = { key: "", at: 0 };
+  let lastSso = { provider: "", at: 0 };
   /** Open dropdown: { field, node, index }. */
   let dropdown = null;
   const cleanups = [];
@@ -557,6 +565,8 @@
     .bar > svg { width: 28px; height: 28px; flex: none; }
     .bar .texts { gap: 1px; }
     .bar .title { font-weight: 600; font-size: 13.5px; }
+    .bar .title .sso-logo { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+    .sso-letter { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: #64748b; color: #fff; font-weight: 700; }
     .bar .detail { color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .bar .actions { display: flex; align-items: center; gap: 4px; flex: none; }
     .bar .status { color: var(--success); font-weight: 600; }
@@ -1739,15 +1749,23 @@
     if (bar?.info.id === info.id) return;
     closeBar();
     const isUpdate = info.kind === "update";
+    const isSso = info.kind === "sso" && typeof info.provider === "string" && !!info.provider;
+    const title = isUpdate ? t("csUpdateTitle") : isSso ? t("csSsoTitle", [info.provider]) : t("csSaveTitle");
     const node = el("div", "bar");
     node.setAttribute("role", "dialog");
-    node.setAttribute("aria-label", isUpdate ? t("csUpdateTitle") : t("csSaveTitle"));
+    node.setAttribute("aria-label", title);
 
     const texts = el("div", "texts");
     const username = typeof info.username === "string" && info.username ? info.username : t("csNoUsername");
     // The host is always shown: an update prompt from a sibling subdomain must be recognisable.
-    const detail = isUpdate ? [info.itemName, username, info.host].filter(Boolean).join(" · ") : `${username} · ${info.host}`;
-    texts.append(el("div", "title", isUpdate ? t("csUpdateTitle") : t("csSaveTitle")), el("div", "detail", detail));
+    const detail = isUpdate
+      ? [info.itemName, username, info.host].filter(Boolean).join(" · ")
+      : isSso
+        ? t("csSsoDetail", [info.provider, info.host])
+        : `${username} · ${info.host}`;
+    const titleNode = el("div", "title", title);
+    if (isSso && Sso) titleNode.prepend(Sso.logo(info.provider, 14));
+    texts.append(titleNode, el("div", "detail", detail));
 
     const actions = el("div", "actions");
     const save = el("button", "btn btn-primary dwell", isUpdate ? t("csUpdate") : t("csSave"));
@@ -1924,11 +1942,31 @@
       if (deepActiveElement() === target) maybeSuggest(target);
       return;
     }
+    if (reportSsoClick(target)) return;
     const button = Forms.submitButtonFor(target);
     if (!button) return;
     const current = refreshForms();
     const form = Forms.formForElement(current, button) || (current.length === 1 ? current[0] : null);
     captureForm(form);
+  }
+
+  /**
+   * "Sign in with Google" & co.: report the provider (the service worker
+   * decides whether to offer saving – not if the vault has such a login for
+   * this site already). Google's own button is an iframe from
+   * accounts.google.com/gsi/ – a click in it means Google. True if reported.
+   */
+  function reportSsoClick(target) {
+    if (!Sso) return false;
+    let provider = null;
+    if (!isTop && location.hostname === "accounts.google.com" && location.pathname.startsWith("/gsi/")) provider = "Google";
+    else provider = Sso.detectClick(target, location.href);
+    if (!provider) return false;
+    const now = Date.now();
+    if (provider === lastSso.provider && now - lastSso.at < SSO_DEDUP_MS) return true;
+    lastSso = { provider, at: now };
+    send({ type: "cs:sso-click", provider }).catch(() => undefined);
+    return true;
   }
 
   function onInput(ev) {

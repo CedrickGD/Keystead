@@ -48,7 +48,7 @@ function base(now: number, b: Base): Omit<VaultItem, "type" | "login" | "card" |
 
 function login(
   now: number,
-  b: Base & { username: string; password: string; uris?: string[]; totp?: string; revised?: number },
+  b: Base & { username: string; password: string; uris?: string[]; totp?: string; revised?: number; sso?: LoginData["sso"] },
 ): VaultItem {
   const data: LoginData = {
     username: b.username,
@@ -56,6 +56,7 @@ function login(
     uris: (b.uris ?? []).map((uri) => ({ uri, match: "domain" as const })),
     totp: b.totp ?? "",
     passwordRevisedAt: b.revised === undefined ? null : now - b.revised * DAY,
+    sso: b.sso ?? null,
   };
   return { ...base(now, b), type: "login", login: data, card: null, identity: null };
 }
@@ -121,6 +122,15 @@ export function privateVault(now: number): SampleVault {
       id: "p-google", name: "Google", username: mail, password: "vT7#qLm2!xR9pZ4wKe", favorite: true,
       uris: ["https://accounts.google.com"], totp: "JBSWY3DPEHPK3PXP", created: 900, updated: 12, revised: 60,
       fields: [{ name: "Wiederherstellungs-E-Mail", value: "erika.mustermann@web.de", kind: "text" }],
+    }),
+    // "Sign in with Google / Microsoft": no password, linked to the account entries above.
+    login(now, {
+      id: "p-notion", name: "Notion", username: "", password: "", uris: ["https://www.notion.so"],
+      sso: { provider: "Google", account: mail, organization: "" }, created: 210, updated: 30,
+    }),
+    login(now, {
+      id: "p-canva", name: "Canva", username: "", password: "", uris: ["https://www.canva.com"],
+      sso: { provider: "Google", account: mail, organization: "" }, folderId: soc, created: 140,
     }),
     login(now, {
       id: "p-github", name: "GitHub", username: "maxmuster", password: "gh$Wq9!nVb3@Lr7tYp2", uris: ["https://github.com/login"],

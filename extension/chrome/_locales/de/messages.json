@@ -247,5 +247,13 @@
   "extUpdateHint": { "message": "Einmalig umstellen: chrome://extensions öffnen → „Entpackte Erweiterung laden“ → diesen Ordner wählen. Danach aktualisiert sich das Plugin mit der App." },
   "extUpdateDetails": { "message": "Details" },
   "extUpdateCopyPath": { "message": "Pfad kopieren" },
-  "extUpdatePathCopied": { "message": "Pfad kopiert" }
+  "extUpdatePathCopied": { "message": "Pfad kopiert" },
+  "csSsoTitle": {"message": "„Mit $PROVIDER$ anmelden“ in Keystead speichern?", "placeholders": {"provider": {"content": "$1"}}},
+  "csSsoDetail": {"message": "Merkt sich, dass du dich auf $HOST$ mit $PROVIDER$ anmeldest – ohne Passwort", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}}},
+  "ssoSignInWith": {"message": "Anmelden mit"},
+  "ssoPassword": {"message": "Passwort"},
+  "ssoWith": {"message": "Mit $PROVIDER$ anmelden", "placeholders": {"provider": {"content": "$1"}}},
+  "ssoAccount": {"message": "$PROVIDER$-Konto (E-Mail)", "placeholders": {"provider": {"content": "$1"}}},
+  "ssoAddHint": {"message": "Du meldest dich hier über $PROVIDER$ an – Keystead merkt sich Seite und Konto, ein Passwort ist nicht nötig.", "placeholders": {"provider": {"content": "$1"}}},
+  "passwordOptional": {"message": "Passwort (optional)"}
 }

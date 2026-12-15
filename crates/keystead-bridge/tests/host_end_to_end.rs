@@ -186,12 +186,14 @@ impl VaultBackend for CoreBackend {
         url: &str,
         username: &str,
         password: &str,
+        sso: Option<&keystead_core::model::SsoData>,
     ) -> Result<String, BridgeError> {
         self.with_vault(|v| {
             let mut item = VaultItem::new(ItemType::Login, name);
             if let Some(l) = item.login.as_mut() {
                 l.username = username.into();
                 l.password = password.into();
+                l.sso = sso.cloned();
                 if !url.is_empty() {
                     l.uris.push(LoginUri {
                         uri: url.into(),

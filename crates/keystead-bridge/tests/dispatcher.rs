@@ -731,6 +731,43 @@ fn unlocked_operations() {
         c(json!({"id": "8", "type": "update_password", "itemId": "missing", "password": "x"})),
     );
     assert_eq!(err(&r), BridgeError::NotFound);
+
+    // "Sign in with Google": no password needed, but then a provider is.
+    let r = call(
+        d,
+        c(
+            json!({"id": "9", "type": "save_login", "name": "Forum", "url": "https://forum.example.org",
+                 "username": "", "password": ""}),
+        ),
+    );
+    assert_eq!(err(&r), BridgeError::InvalidRequest);
+    let r = call(
+        d,
+        c(
+            json!({"id": "10", "type": "save_login", "name": "Forum", "url": "https://forum.example.org",
+                 "username": "", "password": "", "sso": {"provider": "  ", "account": "", "organization": ""}}),
+        ),
+    );
+    assert_eq!(err(&r), BridgeError::InvalidRequest);
+    let r = call(
+        d,
+        c(
+            json!({"id": "11", "type": "save_login", "name": "Forum", "url": "https://forum.example.org",
+                 "username": "", "password": "", "sso": {"provider": "Google", "account": "", "organization": ""}}),
+        ),
+    );
+    let sso_id = r.data["id"].as_str().unwrap().to_owned();
+    let r = call(
+        d,
+        c(json!({"id": "12", "type": "logins_for_url", "url": "https://forum.example.org/login"})),
+    );
+    let found = r.data.as_array().unwrap();
+    assert!(
+        found
+            .iter()
+            .any(|m| m["id"] == sso_id.as_str() && m["sso"] == "Google"),
+        "{found:?}"
+    );
 }
 
 #[test]

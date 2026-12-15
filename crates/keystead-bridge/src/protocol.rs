@@ -18,6 +18,7 @@ use std::fmt;
 use std::time::Duration;
 
 use keystead_core::generator::GeneratorOptions;
+use keystead_core::model::SsoData;
 use keystead_core::totp::TotpCode;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -208,8 +209,14 @@ pub enum Payload {
         name: String,
         url: String,
         username: String,
+        /// May be empty for a single sign-on login (`sso` set).
         #[serde(with = "secret_string")]
         password: Zeroizing<String>,
+        /// "Sign in with Google / Apple / …": the login signs in through
+        /// this provider (see [`SsoData`]). Absent = a normal login (older
+        /// extensions never send it; older apps ignore it).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sso: Option<SsoData>,
     },
     UpdatePassword {
         item_id: String,
@@ -443,6 +450,7 @@ impl fmt::Debug for Payload {
                 name,
                 url,
                 username,
+                sso,
                 ..
             } => f
                 .debug_struct("save_login")
@@ -450,6 +458,7 @@ impl fmt::Debug for Payload {
                 .field("url", url)
                 .field("username", username)
                 .field("password", &REDACTED)
+                .field("sso", sso)
                 .finish(),
             Payload::UpdatePassword { item_id, .. } => f
                 .debug_struct("update_password")
@@ -871,6 +880,7 @@ mod tests {
                 url: "u".into(),
                 username: "me".into(),
                 password: Zeroizing::new("hunter2".into()),
+                sso: None,
             },
         )
         .with_credentials("c", "tok-secret");
@@ -1010,6 +1020,21 @@ mod tests {
                     url: "u".into(),
                     username: "me".into(),
                     password: Zeroizing::new("pw".into()),
+                    sso: None,
+                },
+            ),
+            (
+                r#"{"id":"1","type":"save_login","name":"n","url":"u","username":"","password":"","sso":{"provider":"Google","account":"me@gmail.com","organization":""}}"#,
+                Payload::SaveLogin {
+                    name: "n".into(),
+                    url: "u".into(),
+                    username: String::new(),
+                    password: Zeroizing::new(String::new()),
+                    sso: Some(SsoData {
+                        provider: "Google".into(),
+                        account: "me@gmail.com".into(),
+                        organization: String::new(),
+                    }),
                 },
             ),
             (

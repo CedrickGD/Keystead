@@ -247,5 +247,13 @@
   "extUpdateHint": { "message": "Switch once: open chrome://extensions → “Load unpacked” → choose this folder. From then on the extension updates with the app." },
   "extUpdateDetails": { "message": "Details" },
   "extUpdateCopyPath": { "message": "Copy path" },
-  "extUpdatePathCopied": { "message": "Path copied" }
+  "extUpdatePathCopied": { "message": "Path copied" },
+  "csSsoTitle": {"message": "Save “Sign in with $PROVIDER$” in Keystead?", "placeholders": {"provider": {"content": "$1"}}},
+  "csSsoDetail": {"message": "Remembers that you sign in to $HOST$ with $PROVIDER$ – no password", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}}},
+  "ssoSignInWith": {"message": "Sign in with"},
+  "ssoPassword": {"message": "Password"},
+  "ssoWith": {"message": "Sign in with $PROVIDER$", "placeholders": {"provider": {"content": "$1"}}},
+  "ssoAccount": {"message": "$PROVIDER$ account (email)", "placeholders": {"provider": {"content": "$1"}}},
+  "ssoAddHint": {"message": "You sign in here with $PROVIDER$ – Keystead remembers the site and account, no password needed.", "placeholders": {"provider": {"content": "$1"}}},
+  "passwordOptional": {"message": "Password (optional)"}
 }

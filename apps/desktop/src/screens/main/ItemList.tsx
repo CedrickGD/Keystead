@@ -21,6 +21,7 @@ import { itemSubtitle } from "../../lib/utils";
 import { useT } from "../../i18n";
 import { useCopy, useCopySecret } from "../../state/app";
 import { Avatar } from "../../components/Avatar";
+import { ProviderLogo } from "../../components/ProviderLogo";
 import { iconHost } from "../../lib/icons";
 import { EmptyState, Highlight } from "../../components/EmptyState";
 import { Menu, MenuItem } from "../../components/Menu";
@@ -261,6 +262,7 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
       <div className="list-rows" role="listbox" aria-label={title} onKeyDown={onListKey} ref={listRef}>
         {items.map((item) => {
           const subtitle = itemSubtitle(item);
+          const sso = item.login?.sso?.provider.trim() || null;
           const selected = item.id === selectedId;
           return (
             <div
@@ -278,11 +280,16 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
                 <div className="row-name truncate">
                   <Highlight text={item.name} terms={terms} />
                 </div>
-                <div className="row-sub truncate">
+                <div className={`row-sub truncate ${sso && !(isTrash && item.deletedAt) ? "row-sso" : ""}`}>
+                  {sso && !(isTrash && item.deletedAt) && <ProviderLogo provider={sso} size={12} />}
                   {isTrash && item.deletedAt ? (
                     t("list.deletedAgo", { when: formatRelative(item.deletedAt) })
                   ) : subtitle ? (
-                    <Highlight text={subtitle} terms={terms} />
+                    <span className="truncate">
+                      <Highlight text={subtitle} terms={terms} />
+                    </span>
+                  ) : sso ? (
+                    <span className="truncate">{t("sso.signInWith", { provider: sso })}</span>
                   ) : (
                     <span className="subtle">{t(`type.${item.type}`)}</span>
                   )}

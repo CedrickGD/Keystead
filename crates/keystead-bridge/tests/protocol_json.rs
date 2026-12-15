@@ -108,6 +108,7 @@ fn every_request_type_parses() {
                 url: "https://github.com".into(),
                 username: "me".into(),
                 password: Zeroizing::new("pw".into()),
+                sso: None,
             },
         ),
         (

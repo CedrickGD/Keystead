@@ -334,10 +334,15 @@ impl VaultBackend for FakeBackend {
         url: &str,
         username: &str,
         password: &str,
+        sso: Option<&keystead_core::model::SsoData>,
     ) -> Result<String, BridgeError> {
         let mut items = self.items.lock().unwrap();
         let id = format!("new-{}", items.len());
-        items.push(login(&id, name, username, password, url, ""));
+        let mut item = login(&id, name, username, password, url, "");
+        if let Some(l) = item.login.as_mut() {
+            l.sso = sso.cloned();
+        }
+        items.push(item);
         Ok(id)
     }
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keystead_core::generator::GeneratorOptions;
-use keystead_core::model::ItemSummary;
+use keystead_core::model::{ItemSummary, SsoData};
 use keystead_core::totp::TotpCode;
 use serde::Serialize;
 use serde_json::Value;
@@ -115,13 +115,15 @@ pub trait VaultBackend: Send + Sync + 'static {
         let _ = password;
         Err(BridgeError::InvalidRequest)
     }
-    /// Creates a new login; returns its id.
+    /// Creates a new login; returns its id. `sso`: a "Sign in with …"
+    /// login (the password may then be empty).
     fn save_login(
         &self,
         name: &str,
         url: &str,
         username: &str,
         password: &str,
+        sso: Option<&SsoData>,
     ) -> std::result::Result<String, BridgeError>;
     /// Replaces the password of a login; returns its id.
     fn update_password(
@@ -426,9 +428,18 @@ impl Dispatcher {
                 url,
                 username,
                 password,
-            } => json(&IdData {
-                id: backend.save_login(&name, &url, &username, &password)?,
-            }),
+                sso,
+            } => {
+                // A login needs a password unless it signs in through a
+                // provider (then the provider is required).
+                let sso = sso.filter(|s| !s.provider.trim().is_empty());
+                if password.is_empty() && sso.is_none() {
+                    return Err(BridgeError::InvalidRequest);
+                }
+                json(&IdData {
+                    id: backend.save_login(&name, &url, &username, &password, sso.as_ref())?,
+                })
+            }
             Payload::UpdatePassword { item_id, password } => json(&IdData {
                 id: backend.update_password(&item_id, &password)?,
             }),

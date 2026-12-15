@@ -1,0 +1,133 @@
+/* "Sign in with Google / Apple / …" (components/ProviderLogo.tsx, the login
+   editor's provider picker, list rows and the item view). */
+
+.sso-logo {
+  display: inline-block;
+  flex: none;
+  vertical-align: -2px;
+}
+
+.sso-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: #64748b;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Provider picker in the login editor. */
+.sso-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sso-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border-input);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.sso-choice:hover {
+  background: var(--bg-hover);
+}
+
+.sso-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.sso-choice:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring, 0 0 0 3px var(--accent-soft-border));
+}
+
+.sso-choice > svg:not(.sso-logo) {
+  width: 15px;
+  height: 15px;
+}
+
+/* List row: "Google · max@gmail.com". */
+.row-sub.row-sso {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.row-sso .truncate {
+  min-width: 0;
+}
+
+/* Item view: the provider row and the linked account entries. */
+.sso-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sso-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 6px 8px;
+}
+
+.sso-links > .fieldrow-label {
+  padding: 4px 8px 2px;
+}
+
+.sso-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sso-link:hover {
+  background: var(--row-hover);
+}
+
+.sso-link .sso-link-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.sso-link .sso-link-sub {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sso-link > svg:last-child {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  flex: none;
+}

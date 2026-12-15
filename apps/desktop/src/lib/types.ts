@@ -31,8 +31,6 @@ export interface SsoData {
   organization: string;
 }
 
-/** Providers the editor suggests (free text is allowed). */
-export const SSO_PROVIDERS = ["Microsoft", "Google", "Okta", "Apple", "GitHub", "Auth0", "Keycloak"] as const;
 
 export interface CardData {
   cardholderName: string;
