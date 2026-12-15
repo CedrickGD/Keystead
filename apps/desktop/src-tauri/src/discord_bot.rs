@@ -260,8 +260,8 @@ fn read_inbox(inbox: &std::path::Path, key: &str) -> Vec<(PathBuf, BotRequest)> 
     found
 }
 
-/// Adds what the bot collected in its inbox to the open vault and deletes
-/// those files. Called with no state lock held; the folder is read
+/// Carries out what the bot collected in its inbox (new items, changes,
+/// trash, imports) in the open vault and deletes those files. Called with no state lock held; the folder is read
 /// without it (a slow NAS blocks only the calling thread).
 pub fn import_inbox(core: &Core) {
     let (vault_id, key, folder) = {
@@ -285,46 +285,60 @@ pub fn import_inbox(core: &Core) {
     if found.is_empty() {
         return;
     }
-    let mut fresh = Vec::new();
-    {
-        let taken = lock(&TAKEN);
-        for (path, request) in &found {
-            if taken.contains(&request.id) {
-                // Added earlier, the file survived: only delete it.
+    let mut applied = 0usize;
+    for (path, request) in &found {
+        if lock(&TAKEN).contains(&request.id) {
+            // Carried out earlier, the file survived: only delete it.
+            let _ = std::fs::remove_file(path);
+            continue;
+        }
+        // Only into the vault the requests were read for, with that key.
+        let done = core.mutate(|vault| {
+            let same = vault.id() == vault_id
+                && vault.discord_bot().is_some_and(|b| {
+                    b.key == *key && std::path::Path::new(b.folder.trim()) == folder
+                });
+            if !same {
+                return Ok(None);
+            }
+            vault.apply_discord_request(request).map(Some)
+        });
+        match done {
+            Ok(Some(count)) => {
+                inbox_error(None);
+                lock(&TAKEN).push(request.id.clone());
                 let _ = std::fs::remove_file(path);
-            } else {
-                fresh.push(request.clone());
+                applied += 1;
+                log(format_args!(
+                    "Discord bot request carried out ({:?}, {count} item(s))",
+                    request.action
+                ));
+            }
+            // Another vault is open now: the rest waits.
+            Ok(None) => break,
+            Err(e) => {
+                let code = e.code();
+                // What can never work (the item is gone, a file that is no
+                // import) is set aside; anything else is tried again.
+                let hopeless = ["not_found", "invalid_input", "corrupt", "unsupported"]
+                    .iter()
+                    .any(|p| code.starts_with(p));
+                if hopeless {
+                    log(format_args!(
+                        "a Discord bot request could not be carried out ({code}) and was set aside"
+                    ));
+                    let mut aside = path.clone().into_os_string();
+                    aside.push(".rejected");
+                    let _ = std::fs::rename(path, aside);
+                } else {
+                    inbox_error(Some(code));
+                    break;
+                }
             }
         }
     }
-    if fresh.is_empty() {
-        return;
-    }
-    // Only into the vault the requests were read for, with that key.
-    let added = core.mutate(|vault| {
-        let same = vault.id() == vault_id
-            && vault
-                .discord_bot()
-                .is_some_and(|b| b.key == *key && std::path::Path::new(b.folder.trim()) == folder);
-        if !same {
-            return Ok(None);
-        }
-        vault.add_discord_items(&fresh).map(Some)
-    });
-    match added {
-        Ok(Some(count)) => {
-            inbox_error(None);
-            lock(&TAKEN).extend(fresh.iter().map(|r| r.id.clone()));
-            for (path, _) in &found {
-                let _ = std::fs::remove_file(path);
-            }
-            log(format_args!(
-                "{count} new item(s) from the Discord bot added"
-            ));
-            core.emit_changed();
-        }
-        Ok(None) => {}
-        Err(e) => inbox_error(Some(e.code())),
+    if applied > 0 {
+        core.emit_changed();
     }
 }
 

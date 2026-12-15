@@ -28,8 +28,8 @@ use crate::{commands, monitor, platform};
 
 /// Runs the desktop app; returns the process exit code.
 #[cfg(desktop)]
-pub fn run(background: bool) -> i32 {
-    let app = match build_app(background) {
+pub fn run(background: bool, after_update: bool) -> i32 {
+    let app = match build_app(background, after_update) {
         Ok(app) => app,
         Err(e) => {
             log(format_args!("could not start the app: {e}"));
@@ -51,7 +51,7 @@ pub fn run(background: bool) -> i32 {
 /// is the monitor's job).
 #[cfg(mobile)]
 pub fn run_mobile() {
-    match build_app(false) {
+    match build_app(false, false) {
         Ok(app) => app.run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(core) = app.try_state::<Arc<Core>>() {
@@ -65,7 +65,7 @@ pub fn run_mobile() {
 
 /// The Tauri app with plugins, commands and the setup hook; `background`:
 /// start hidden (desktop only).
-fn build_app(background: bool) -> tauri::Result<tauri::App> {
+fn build_app(background: bool, after_update: bool) -> tauri::Result<tauri::App> {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder
@@ -297,7 +297,7 @@ fn build_app(background: bool) -> tauri::Result<tauri::App> {
             crate::mobile::biometric::unlock_with_device,
         ])
         .setup(move |app| {
-            setup(app.handle(), background);
+            setup(app.handle(), background, after_update);
             Ok(())
         })
         .on_window_event(on_window_event)
@@ -358,7 +358,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 
 /// Creates the state, window, tray and background services. Errors are
 /// logged; only a missing main window is fatal.
-fn setup(app: &AppHandle, background: bool) {
+fn setup(app: &AppHandle, background: bool, after_update: bool) {
     // The phone's data directory and clipboard backend: before the
     // settings or the store are touched.
     #[cfg(mobile)]
@@ -431,12 +431,13 @@ fn setup(app: &AppHandle, background: bool) {
     }
 
     // Start hidden for `--background` (native host) and "start in tray" –
-    // the latter only if there is a tray icon to bring the window back.
+    // the latter only if there is a tray icon to bring the window back,
+    // and not right after an in-app update (the user was in the app).
     #[cfg(desktop)]
-    let hidden = background || (settings.start_in_tray && core.tray_available());
+    let hidden = background || (!after_update && settings.start_in_tray && core.tray_available());
     #[cfg(mobile)]
     let hidden = {
-        let _ = background;
+        let _ = (background, after_update);
         false
     };
     if !hidden {

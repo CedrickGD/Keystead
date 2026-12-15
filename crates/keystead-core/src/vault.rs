@@ -878,6 +878,107 @@ impl UnlockedVault {
         self.import_items(items, folders)
     }
 
+    /// Carries out one request of the Discord bot: add an item, change
+    /// parts of one, move one to the trash or import a file (existing
+    /// items are skipped). Returns how many items it touched. An item
+    /// that is gone or in the trash → `not_found`; no bot →
+    /// `invalid_input:bot_off`.
+    pub fn apply_discord_request(&mut self, request: &crate::discord::BotRequest) -> Result<usize> {
+        use crate::discord::BotAction;
+        if self.data.discord_bot.is_none() {
+            return Err(Error::invalid("bot_off"));
+        }
+        let live = |vault: &Self, id: &str| {
+            vault
+                .item(id)
+                .filter(|i| !i.is_trashed())
+                .cloned()
+                .ok_or_else(|| Error::NotFound(format!("item {id}")))
+        };
+        match request.action {
+            BotAction::Add => self.add_discord_items(std::slice::from_ref(request)),
+            BotAction::Trash => {
+                live(self, &request.item.id)?;
+                self.trash_item(&request.item.id).map(|()| 1)
+            }
+            BotAction::Import => {
+                let import = request
+                    .import
+                    .as_ref()
+                    .ok_or_else(|| Error::invalid("bot_import"))?;
+                let report = import::import_text_into(self, &import.format, &import.text)?;
+                Ok(report.imported)
+            }
+            BotAction::Update => {
+                let mut item = live(self, &request.item.id)?;
+                let src = &request.item;
+                let sets = |part: &str| request.set.iter().any(|s| s == part);
+                if sets("name") && !src.name.trim().is_empty() {
+                    item.name = truncate_chars(src.name.trim(), NAME_MAX_CHARS);
+                }
+                if sets("notes") {
+                    item.notes = src.notes.clone();
+                }
+                if sets("favorite") {
+                    item.favorite = src.favorite;
+                }
+                if sets("tags") {
+                    item.tags = normalize_tags_lossy(src.tags.clone());
+                }
+                if let Some(login) = item.login.as_mut() {
+                    if sets("username") {
+                        login.username = src.username.trim().to_owned();
+                    }
+                    if sets("password") {
+                        login.password = src.password.clone();
+                    }
+                    if sets("totp") {
+                        login.totp = src.totp.trim().to_owned();
+                    }
+                    if sets("uris") {
+                        // Keep the match rule of an address that stays.
+                        let old = std::mem::take(&mut login.uris);
+                        login.uris = src
+                            .uris
+                            .iter()
+                            .map(|u| u.trim())
+                            .filter(|u| !u.is_empty())
+                            .map(|u| {
+                                old.iter()
+                                    .find(|o| o.uri.trim() == u)
+                                    .cloned()
+                                    .unwrap_or_else(|| crate::model::LoginUri {
+                                        uri: u.to_owned(),
+                                        ..Default::default()
+                                    })
+                            })
+                            .collect();
+                    }
+                }
+                if sets("folder") && !src.folder.trim().is_empty() {
+                    let name = src.folder.trim();
+                    let existing = self
+                        .data
+                        .folders
+                        .iter()
+                        .find(|f| f.name.trim().to_lowercase() == name.to_lowercase())
+                        .map(|f| f.id.clone());
+                    item.folder_id = Some(match existing {
+                        Some(id) => id,
+                        None => {
+                            self.save_folder(Folder {
+                                id: String::new(),
+                                name: truncate_chars(name, NAME_MAX_CHARS),
+                            })?
+                            .id
+                        }
+                    });
+                }
+                self.save_item(item).map(|_| 1)
+            }
+        }
+    }
+
     /// Applies an import plan from [`import::plan_import`] in one save (one
     /// revision; nothing is written if nothing changes).
     ///

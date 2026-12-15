@@ -1750,3 +1750,98 @@ fn attachments_missing_in_a_copy_are_counted() {
     other.change_master_password(PW, "new-pw").unwrap();
     assert_eq!(v.attachments_missing_in_copy(&read(&store)), None);
 }
+
+#[test]
+fn discord_bot_requests_add_change_trash_and_import() {
+    use keystead_core::discord::{
+        new_action_request, new_import_request, new_request, BotAction, BotItem,
+    };
+    let (_dir, store) = store();
+    let mut v = create(&store, "Bot");
+    let add = new_request(
+        BotItem {
+            name: "Spotify".into(),
+            username: "max".into(),
+            password: "alt".into(),
+            uris: vec!["https://spotify.com".into()],
+            ..Default::default()
+        },
+        1,
+    );
+    // No bot: nothing is taken.
+    assert_eq!(
+        v.apply_discord_request(&add).unwrap_err().code(),
+        "invalid_input:bot_off"
+    );
+    v.enable_discord_bot().unwrap();
+    assert_eq!(v.apply_discord_request(&add).unwrap(), 1);
+    let id = v.summaries()[0].id.clone();
+    assert!(v.item(&id).unwrap().discord);
+
+    // Change: only the named parts; the old password goes to the history.
+    let change = new_action_request(
+        BotAction::Update,
+        BotItem {
+            id: id.clone(),
+            name: "Spotify Familie".into(),
+            username: "ignored".into(),
+            password: "neu".into(),
+            folder: "Streaming".into(),
+            tags: vec!["Abo".into()],
+            favorite: true,
+            ..Default::default()
+        },
+        &["name", "password", "folder", "tags", "favorite"],
+        2,
+    );
+    assert_eq!(v.apply_discord_request(&change).unwrap(), 1);
+    let item = v.item(&id).unwrap().clone();
+    assert_eq!(item.name, "Spotify Familie");
+    let l = item.login.as_ref().unwrap();
+    assert_eq!((l.username.as_str(), l.password.as_str()), ("max", "neu"));
+    assert_eq!(l.uris.len(), 1);
+    assert_eq!(item.password_history[0].password, "alt");
+    assert!(item.favorite && item.tags == ["Abo"]);
+    let folder = v
+        .data()
+        .folders
+        .iter()
+        .find(|f| f.name == "Streaming")
+        .unwrap();
+    assert_eq!(item.folder_id.as_deref(), Some(folder.id.as_str()));
+
+    // Import: the existing login is skipped, the new one comes in.
+    let csv = "name,url,username,password\n\
+               Spotify Familie,https://spotify.com,max,neu\n\
+               Netflix,https://netflix.com,max,geheim\n";
+    let import = new_import_request("csv", "logins.csv", csv.into(), 3);
+    assert_eq!(v.apply_discord_request(&import).unwrap(), 1);
+    assert_eq!(v.summaries().len(), 2);
+    let bad = new_import_request("keystead", "x.json", "{}".into(), 3);
+    assert!(v
+        .apply_discord_request(&bad)
+        .unwrap_err()
+        .code()
+        .starts_with("invalid_input:format"));
+
+    // Trash, and nothing more for an item that is gone.
+    let trash = new_action_request(
+        BotAction::Trash,
+        BotItem {
+            id: id.clone(),
+            ..Default::default()
+        },
+        &[],
+        4,
+    );
+    assert_eq!(v.apply_discord_request(&trash).unwrap(), 1);
+    assert!(v.item(&id).unwrap().is_trashed());
+    assert_eq!(
+        v.apply_discord_request(&trash).unwrap_err().code(),
+        "not_found"
+    );
+    assert_eq!(
+        v.apply_discord_request(&change).unwrap_err().code(),
+        "not_found"
+    );
+}

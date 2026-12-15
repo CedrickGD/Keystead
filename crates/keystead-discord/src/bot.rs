@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use keystead_core::discord::{self, BotFile, BotItem, BotItemKind};
+use keystead_core::discord::{self, BotAction, BotFile, BotItem, BotItemKind, BotRequest};
 use keystead_core::generator::{self, GeneratorOptions};
 use serenity::all::{
     ActionRowComponent, ActivityData, ButtonStyle, Colour, Command, CommandInteraction,
@@ -15,8 +15,8 @@ use serenity::all::{
     CreateCommand, CreateCommandOption, CreateEmbed, CreateEmbedFooter, CreateInputText,
     CreateInteractionResponse, CreateInteractionResponseFollowup, CreateInteractionResponseMessage,
     CreateMessage, CreateModal, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
-    EditInteractionResponse, EventHandler, GuildId, InputTextStyle, Interaction, ModalInteraction,
-    ReactionType, Ready, ResolvedValue, UserId,
+    EditInteractionResponse, EventHandler, GuildId, InputTextStyle, InstallationContext,
+    Interaction, InteractionContext, ModalInteraction, ReactionType, Ready, ResolvedValue, UserId,
 };
 use tracing::{error, info, warn};
 
@@ -33,6 +33,9 @@ const HINT_PREFIX: &str = "ks:hint:";
 const PW_PREFIX: &str = "ks:pw:";
 const TOTP_PREFIX: &str = "ks:totp:";
 const NEW_PREFIX: &str = "ks:new:";
+const EDIT_PREFIX: &str = "ks:edit:";
+const DEL_PREFIX: &str = "ks:del:";
+const LIST_MAX: usize = 25;
 /// How long the options of a `/neu` wait for its form.
 const PENDING_TTL_MS: i64 = 60 * 60 * 1000;
 const PENDING_MAX: usize = 50;
@@ -56,6 +59,8 @@ struct PendingNew {
     token: String,
     user: u64,
     options: NewOptions,
+    /// `/edit`: the item that is changed and the extra parts to take over.
+    target: Option<(String, Vec<&'static str>)>,
     created_at: i64,
 }
 
@@ -148,14 +153,14 @@ pub fn commands() -> Vec<CreateCommand> {
             .add_option(
                 text("how", "How it is shared")
                     .required(true)
-                    .add_string_choice("In this server", "server")
+                    .add_string_choice("In this chat", "server")
                     .add_string_choice("By DM", "dm"),
             )
             .add_option(
                 CreateCommandOption::new(
                     CommandOptionType::Integer,
                     "hours",
-                    "How long a share in the server stays available (hours)",
+                    "How long a share in the chat stays available (hours)",
                 )
                 .min_int_value(1)
                 .max_int_value(u64::from(MAX_SHARE_TTL_HOURS)),
@@ -204,9 +209,63 @@ pub fn commands() -> Vec<CreateCommand> {
                 "symbols",
                 "Include symbols (default: yes)",
             )),
+        CreateCommand::new("edit")
+            .description("Change an entry")
+            .add_option(item("The entry you want to change"))
+            .add_option(text(
+                "folder",
+                "Move it to this folder (created if missing)",
+            ))
+            .add_option(text("tags", "Replace its tags (separated by commas)"))
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::Boolean,
+                "favorite",
+                "Mark or unmark as favorite",
+            ))
+            .add_option(text(
+                "totp",
+                "New key for one-time codes (TOTP) or an otpauth:// link",
+            )),
+        CreateCommand::new("delete")
+            .description("Move an entry to the trash")
+            .add_option(item("The entry you want to delete")),
+        CreateCommand::new("import")
+            .description("Import logins from a CSV or Bitwarden JSON file")
+            .add_option(
+                CreateCommandOption::new(
+                    CommandOptionType::Attachment,
+                    "file",
+                    "Drop the file here (.csv or .json, 5 MB at most)",
+                )
+                .required(true),
+            ),
+        CreateCommand::new("code")
+            .description("The current one-time code of an entry")
+            .add_option(item("The entry")),
+        CreateCommand::new("list")
+            .description("Browse your entries")
+            .add_option(text("folder", "Only this folder"))
+            .add_option(text("tag", "Only entries with this tag"))
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::Boolean,
+                "favorites",
+                "Only favorites",
+            )),
         CreateCommand::new("status").description("State of the Keystead bot"),
         CreateCommand::new("help").description("What the Keystead bot can do"),
     ]
+    .into_iter()
+    // Usable in servers the bot is in and – added to the owner's account –
+    // in every chat, DMs with other people included.
+    .map(|c| {
+        c.integration_types(vec![InstallationContext::Guild, InstallationContext::User])
+            .contexts(vec![
+                InteractionContext::Guild,
+                InteractionContext::BotDm,
+                InteractionContext::PrivateChannel,
+            ])
+    })
+    .collect()
 }
 
 fn embed(card: &Card) -> CreateEmbed {
@@ -426,7 +485,55 @@ impl Handler {
                 .reply_cmd(ctx, cmd, say(Tone::Warn, format::NO_FILE))
                 .await;
         };
+        let picked = || search::resolve(&file.items, str_opt(cmd, "item").unwrap_or(""));
         match cmd.data.name.as_str() {
+            "import" => self.cmd_import(ctx, cmd).await,
+            "list" => self.cmd_list(ctx, cmd, &file).await,
+            "edit" => match picked() {
+                Some(item) => self.cmd_edit(ctx, cmd, item).await,
+                None => {
+                    self.reply_cmd(ctx, cmd, say(Tone::Warn, format::NOT_FOUND))
+                        .await
+                }
+            },
+            "delete" => {
+                let r = match picked() {
+                    Some(item) if !item.id.is_empty() && item.id.len() <= 80 => {
+                        CreateInteractionResponse::Message(
+                            CreateInteractionResponseMessage::new()
+                                .embed(
+                                    CreateEmbed::new()
+                                        .description(format::notice(
+                                            Tone::Warn,
+                                            &format::delete_confirm(&item.name),
+                                        ))
+                                        .colour(Colour::new(Tone::Warn.colour())),
+                                )
+                                .components(vec![CreateActionRow::Buttons(vec![
+                                    CreateButton::new(format!("{DEL_PREFIX}{}", item.id))
+                                        .label("Move to trash")
+                                        .style(ButtonStyle::Danger),
+                                ])])
+                                .ephemeral(true)
+                                .allowed_mentions(CreateAllowedMentions::new()),
+                        )
+                    }
+                    _ => say(Tone::Warn, format::NOT_FOUND),
+                };
+                self.reply_cmd(ctx, cmd, r).await
+            }
+            "code" => {
+                let r = match picked().map(|item| TotpView::now(&item.totp)) {
+                    Some(TotpView::Code(code)) => plain(format!(
+                        "{}expires in {} s",
+                        format::copy_block(&code.code),
+                        code.remaining
+                    )),
+                    Some(_) => say(Tone::Info, format::NO_TOTP),
+                    None => say(Tone::Warn, format::NOT_FOUND),
+                };
+                self.reply_cmd(ctx, cmd, r).await
+            }
             "search" => self.cmd_search(ctx, cmd, &file).await,
             "show" => {
                 let r = match search::resolve(&file.items, str_opt(cmd, "item").unwrap_or("")) {
@@ -478,6 +585,66 @@ impl Handler {
             fields: opt("fields"),
             hidden_fields: opt("hidden_fields"),
         };
+        self.open_form(ctx, cmd, options, None).await
+    }
+
+    /// `/edit`: the form comes filled with the entry as it is.
+    async fn cmd_edit(&self, ctx: &Context, cmd: &CommandInteraction, item: &BotItem) {
+        let uris = item.uris.join(" ");
+        let fits = item.id.len() <= 80
+            && format::utf16_len(&item.name) <= 200
+            && format::utf16_len(&item.username) <= 500
+            && format::utf16_len(&item.password) <= 1000
+            && format::utf16_len(&uris) <= 1000
+            && format::utf16_len(&item.notes) <= 4000;
+        if !fits {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::EDIT_TOO_LONG))
+                .await;
+        }
+        let mut extra = Vec::new();
+        let opt = |name: &str| str_opt(cmd, name).unwrap_or("").to_owned();
+        let mut options = NewOptions {
+            kind: item.kind,
+            ..Default::default()
+        };
+        if !opt("folder").trim().is_empty() {
+            options.folder = opt("folder");
+            extra.push("folder");
+        }
+        if str_opt(cmd, "tags").is_some() {
+            options.tags = opt("tags");
+            extra.push("tags");
+        }
+        if let Some(favorite) = bool_opt(cmd, "favorite") {
+            options.favorite = favorite;
+            extra.push("favorite");
+        }
+        if !opt("totp").trim().is_empty() && item.kind == BotItemKind::Login {
+            options.totp = opt("totp");
+            extra.push("totp");
+        }
+        let current = Form {
+            name: item.name.clone(),
+            username: item.username.clone(),
+            password: item.password.clone(),
+            uris,
+            notes: item.notes.clone(),
+        };
+        self.open_form(ctx, cmd, options, Some((item.id.clone(), extra, current)))
+            .await
+    }
+
+    /// Keeps the command's options and opens the form: empty for a new
+    /// item, filled for a change.
+    async fn open_form(
+        &self,
+        ctx: &Context,
+        cmd: &CommandInteraction,
+        options: NewOptions,
+        edit: Option<(String, Vec<&'static str>, Form)>,
+    ) {
+        let kind = options.kind;
         let token = match shares::new_share_id() {
             Ok(id) => id,
             Err(e) => {
@@ -487,6 +654,11 @@ impl Handler {
                     .await;
             }
         };
+        let (target, current) = match edit {
+            Some((id, extra, form)) => (Some((id, extra)), Some(form)),
+            None => (None, None),
+        };
+        let editing = target.is_some();
         {
             let now = now_ms();
             let mut pending = lock(&self.state.pending);
@@ -498,55 +670,224 @@ impl Handler {
                 token: token.clone(),
                 user: cmd.user.id.get(),
                 options,
+                target,
                 created_at: now,
             });
         }
-        let input = |style, label: &str, id: &str, required: bool, max: u16| {
-            CreateActionRow::InputText(
-                CreateInputText::new(style, label, id)
-                    .required(required)
-                    .max_length(max),
-            )
+        let current = current.unwrap_or_default();
+        let input = |style, label: &str, id: &str, required: bool, max: u16, value: &str| {
+            let mut input = CreateInputText::new(style, label, id)
+                .required(required)
+                .max_length(max);
+            if !value.is_empty() {
+                input = input.value(value);
+            }
+            CreateActionRow::InputText(input)
         };
         let short = InputTextStyle::Short;
-        let mut rows = vec![input(short, "Name", newitem::F_NAME, true, 200)];
+        let long = InputTextStyle::Paragraph;
+        let mut rows = vec![input(
+            short,
+            "Name",
+            newitem::F_NAME,
+            true,
+            200,
+            &current.name,
+        )];
         let title = if kind == BotItemKind::Login {
-            rows.push(input(short, "Username", newitem::F_USERNAME, false, 500));
-            rows.push(input(short, "Password", newitem::F_PASSWORD, false, 1000));
+            rows.push(input(
+                short,
+                "Username",
+                newitem::F_USERNAME,
+                false,
+                500,
+                &current.username,
+            ));
+            rows.push(input(
+                short,
+                "Password",
+                newitem::F_PASSWORD,
+                false,
+                1000,
+                &current.password,
+            ));
             rows.push(input(
                 short,
                 "Website(s), separated by spaces",
                 newitem::F_URIS,
                 false,
                 1000,
+                &current.uris,
             ));
             rows.push(input(
-                InputTextStyle::Paragraph,
+                long,
                 "Notes",
                 newitem::F_NOTES,
                 false,
                 4000,
+                &current.notes,
             ));
-            "New login"
+            if editing {
+                "Edit login"
+            } else {
+                "New login"
+            }
         } else {
             rows.push(input(
-                InputTextStyle::Paragraph,
+                long,
                 "Note",
                 newitem::F_NOTES,
-                true,
+                !editing,
                 4000,
+                &current.notes,
             ));
-            "New note"
+            if editing {
+                "Edit note"
+            } else {
+                "New note"
+            }
         };
-        let modal = CreateModal::new(format!("{NEW_PREFIX}{token}"), title).components(rows);
+        let prefix = if editing { EDIT_PREFIX } else { NEW_PREFIX };
+        let modal = CreateModal::new(format!("{prefix}{token}"), title).components(rows);
         self.reply_cmd(ctx, cmd, CreateInteractionResponse::Modal(modal))
+            .await
+    }
+
+    /// Seals `request` into the inbox the desktop app takes over.
+    fn queue(&self, request: &BotRequest) -> bool {
+        match discord::write_bot_request(&self.state.config.inbox, &self.state.config.key, request)
+        {
+            Ok(_) => {
+                info!(action = ?request.action, "request put into the inbox");
+                true
+            }
+            Err(e) => {
+                warn!(error = %e.code(), "writing a request into the inbox failed");
+                false
+            }
+        }
+    }
+
+    /// `/import`: the uploaded file goes into the inbox as it is.
+    async fn cmd_import(&self, ctx: &Context, cmd: &CommandInteraction) {
+        let file = cmd.data.options().into_iter().find_map(|o| match o.value {
+            ResolvedValue::Attachment(a) if o.name == "file" => Some(a.clone()),
+            _ => None,
+        });
+        let Some(file) = file else {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Error, format::ERROR))
+                .await;
+        };
+        let lower = file.filename.to_lowercase();
+        let format = if lower.ends_with(".csv") {
+            "csv"
+        } else if lower.ends_with(".json") {
+            "bitwarden_json"
+        } else {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::IMPORT_BAD_TYPE))
+                .await;
+        };
+        if file.size as usize > discord::BOT_IMPORT_MAX_BYTES {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Warn, format::IMPORT_TOO_LARGE))
+                .await;
+        }
+        if let Err(e) = cmd.defer_ephemeral(&ctx.http).await {
+            warn!(error = %e, "defer failed");
+            return;
+        }
+        let (tone, text) = match file.download().await {
+            Ok(bytes) if bytes.len() <= discord::BOT_IMPORT_MAX_BYTES => {
+                let size = bytes.len();
+                // UTF-8 (with or without BOM); anything else is read as
+                // well as it can be.
+                let text = String::from_utf8_lossy(&bytes)
+                    .trim_start_matches('\u{feff}')
+                    .to_owned();
+                let request = discord::new_import_request(format, &file.filename, text, now_ms());
+                if self.queue(&request) {
+                    (Tone::Ok, format::import_queued(&file.filename, size))
+                } else {
+                    (Tone::Error, format::QUEUE_FAILED.to_owned())
+                }
+            }
+            Ok(_) => (Tone::Warn, format::IMPORT_TOO_LARGE.to_owned()),
+            Err(e) => {
+                warn!(error = %e, "fetching the import file failed");
+                (Tone::Error, format::IMPORT_FAILED.to_owned())
+            }
+        };
+        let edit = EditInteractionResponse::new()
+            .embed(
+                CreateEmbed::new()
+                    .description(format::notice(tone, &text))
+                    .colour(Colour::new(tone.colour())),
+            )
+            .allowed_mentions(CreateAllowedMentions::new());
+        if let Err(e) = cmd.edit_response(&ctx.http, edit).await {
+            warn!(error = %e, "import answer failed");
+        }
+    }
+
+    /// `/list`: entries by folder, tag or favorites, by name.
+    async fn cmd_list(&self, ctx: &Context, cmd: &CommandInteraction, file: &BotFile) {
+        let folder = str_opt(cmd, "folder").unwrap_or("").trim().to_lowercase();
+        let tag = str_opt(cmd, "tag").unwrap_or("").trim().to_lowercase();
+        let favorites = bool_opt(cmd, "favorites").unwrap_or(false);
+        let mut items: Vec<&BotItem> = file
+            .items
+            .iter()
+            .filter(|i| !i.id.is_empty() && i.id.len() <= 100)
+            .filter(|i| folder.is_empty() || i.folder.trim().to_lowercase() == folder)
+            .filter(|i| tag.is_empty() || i.tags.iter().any(|t| t.trim().to_lowercase() == tag))
+            .filter(|i| !favorites || i.favorite)
+            .collect();
+        if items.is_empty() {
+            return self
+                .reply_cmd(ctx, cmd, say(Tone::Info, format::NOTHING_LISTED))
+                .await;
+        }
+        items.sort_by_key(|i| i.name.to_lowercase());
+        let total = items.len();
+        items.truncate(LIST_MAX);
+        let options: Vec<CreateSelectMenuOption> = items
+            .iter()
+            .map(|i| {
+                CreateSelectMenuOption::new(format::item_label(i), i.id.clone())
+                    .description(format::item_hint(i))
+                    .emoji(ReactionType::Unicode(
+                        match i.kind {
+                            BotItemKind::Login => "🔑",
+                            BotItemKind::Note => "📝",
+                        }
+                        .into(),
+                    ))
+            })
+            .collect();
+        let menu = CreateSelectMenu::new(PICK_ID, CreateSelectMenuKind::String { options })
+            .placeholder("Pick an entry …");
+        let msg = CreateInteractionResponseMessage::new()
+            .embed(
+                CreateEmbed::new()
+                    .description(format::list_header(items.len(), total))
+                    .colour(Colour::new(Tone::Info.colour())),
+            )
+            .ephemeral(true)
+            .allowed_mentions(CreateAllowedMentions::new())
+            .components(vec![CreateActionRow::SelectMenu(menu)]);
+        self.reply_cmd(ctx, cmd, CreateInteractionResponse::Message(msg))
             .await
     }
 
     /// The form of `/new` was sent: the item goes into the inbox.
     async fn on_modal(&self, ctx: &Context, modal: &ModalInteraction) {
-        let Some(token) = modal.data.custom_id.strip_prefix(NEW_PREFIX) else {
-            return;
+        let id = modal.data.custom_id.as_str();
+        let (token, editing) = match (id.strip_prefix(NEW_PREFIX), id.strip_prefix(EDIT_PREFIX)) {
+            (Some(token), _) => (token, false),
+            (_, Some(token)) => (token, true),
+            _ => return,
         };
         let user = modal.user.id.get();
         let response = if !self.is_owner(modal.user.id) {
@@ -581,6 +922,7 @@ impl Handler {
                     .map(|i| pending.remove(i))
             };
             let options_lost = pending.is_none();
+            let target = pending.as_ref().and_then(|p| p.target.clone());
             let options = pending.map(|p| p.options).unwrap_or_else(|| NewOptions {
                 kind: if is_login {
                     BotItemKind::Login
@@ -589,31 +931,42 @@ impl Handler {
                 },
                 ..Default::default()
             });
-            match newitem::build(&options, &form) {
-                None => say(Tone::Warn, format::NEW_NO_NAME),
-                Some(item) => {
+            match (newitem::build(&options, &form), editing, target) {
+                // The form of an edit the bot no longer knows.
+                (_, true, None) => say(Tone::Warn, format::FORM_EXPIRED),
+                (None, _, _) => say(Tone::Warn, format::NEW_NO_NAME),
+                (Some(mut item), true, Some((item_id, extra))) => {
+                    item.id = item_id;
+                    let mut set: Vec<&str> = if options.kind == BotItemKind::Login {
+                        vec!["name", "username", "password", "uris", "notes"]
+                    } else {
+                        vec!["name", "notes"]
+                    };
+                    set.extend(extra);
+                    let name = item.name.clone();
+                    let request =
+                        discord::new_action_request(BotAction::Update, item, &set, now_ms());
+                    if self.queue(&request) {
+                        say(Tone::Ok, format::edit_queued(&name))
+                    } else {
+                        say(Tone::Error, format::QUEUE_FAILED)
+                    }
+                }
+                (Some(item), _, _) => {
                     let request = discord::new_request(item, now_ms());
-                    match discord::write_bot_request(
-                        &self.state.config.inbox,
-                        &self.state.config.key,
-                        &request,
-                    ) {
-                        Ok(_) => {
-                            info!(user, kind = ?options.kind, "new item put into the inbox");
-                            let mut card = format::new_item_card(&request.item);
-                            if options_lost {
-                                card.description = Some(format!(
-                                    "{}\n\n{}",
-                                    card.description.unwrap_or_default(),
-                                    format::notice(Tone::Warn, format::NEW_OPTIONS_LOST)
-                                ));
-                            }
-                            card_response(&card, Tone::Ok)
+                    if self.queue(&request) {
+                        info!(user, kind = ?options.kind, "new item put into the inbox");
+                        let mut card = format::new_item_card(&request.item);
+                        if options_lost {
+                            card.description = Some(format!(
+                                "{}\n\n{}",
+                                card.description.unwrap_or_default(),
+                                format::notice(Tone::Warn, format::NEW_OPTIONS_LOST)
+                            ));
                         }
-                        Err(e) => {
-                            warn!(error = %e.code(), "writing a new item into the inbox failed");
-                            say(Tone::Error, format::NEW_FAILED)
-                        }
+                        card_response(&card, Tone::Ok)
+                    } else {
+                        say(Tone::Error, format::NEW_FAILED)
                     }
                 }
             }
@@ -688,7 +1041,8 @@ impl Handler {
         if str_opt(cmd, "how") == Some("dm") {
             return self.share_dm(ctx, cmd, item, owner, recipient).await;
         }
-        if cmd.guild_id.is_none() {
+        // In the bot's own DM nobody else could see the share.
+        if cmd.context == Some(InteractionContext::BotDm) {
             return self
                 .reply_cmd(ctx, cmd, say(Tone::Warn, format::SERVER_ONLY))
                 .await;
@@ -854,6 +1208,26 @@ impl Handler {
         } else if let Some(item_id) = id.strip_prefix(HINT_PREFIX) {
             match find(item_id) {
                 Some(item) => say(Tone::Info, format::share_hint(&item.name)),
+                None => say(Tone::Warn, format::ITEM_GONE),
+            }
+        } else if let Some(item_id) = id.strip_prefix(DEL_PREFIX) {
+            match find(item_id) {
+                Some(item) => {
+                    let request = discord::new_action_request(
+                        BotAction::Trash,
+                        BotItem {
+                            id: item.id.clone(),
+                            ..Default::default()
+                        },
+                        &[],
+                        now_ms(),
+                    );
+                    if self.queue(&request) {
+                        say(Tone::Ok, format::delete_queued(&item.name))
+                    } else {
+                        say(Tone::Error, format::QUEUE_FAILED)
+                    }
+                }
                 None => say(Tone::Warn, format::ITEM_GONE),
             }
         } else if let Some(item_id) = id.strip_prefix(PW_PREFIX) {

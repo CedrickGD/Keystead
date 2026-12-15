@@ -4869,15 +4869,31 @@ its key or the master password:
   login's notes and up to five custom fields (`BotItem.fields`, hidden ones
   as spoilers), with buttons: copy the password, a fresh one-time code,
   share, open the website. Commands and texts are English: `/search`,
-  `/show`, `/share`, `/new`, `/generate`, `/status`, `/help`.
+  `/show`, `/list`, `/code`, `/share`, `/new`, `/edit`, `/delete`,
+  `/import`, `/generate`, `/status`, `/help`.
 * **Bot updates:** every publishing build attaches the bot's Docker image
   to the release as `keystead-discord-linux-amd64.tar.gz` (job `bot` in
   `build.yml`). On the NAS `crates/keystead-discord/update.sh` (cron, every
   30 minutes) loads the newest one – checked against the asset's SHA-256
   from the GitHub API – and restarts the container. Commands are
   registered on every start; the bot never has to be invited again.
-* **New items from Discord (`/new`):** the bot can add, never change or
-  delete. The command's options (type, folder, tags, favourite, TOTP, SSO,
+* **Changes from Discord:** besides `/new` the bot takes `/edit` (a form
+  filled with the entry; the request names the parts to take over in
+  `set`), `/delete` (to the trash, after a confirmation) and `/import` (an
+  uploaded `.csv` or Bitwarden `.json`, at most 5 MB, imported with
+  `ConflictMode::Skip`). These travel as `BotRequest.action` =
+  `update` / `trash` / `import` with `version` 2 (a build that only knows
+  version 1 refuses them); the desktop carries out each request on its own
+  (`UnlockedVault::apply_discord_request`), sets aside what can never work
+  (`not_found`, `invalid_input`, `corrupt`, `unsupported` → `*.rejected`)
+  and retries the rest. The bot never deletes for good and never sees
+  more than the bot file. Request files may be up to 12 MiB.
+* **Outside the servers:** the commands are registered for guild and user
+  installs and all contexts. Added to the owner's account, the bot answers
+  in every chat; `/share` with "In this chat" then works in the owner's DM
+  with someone who shares no server with the bot (a bot cannot open a DM
+  with such a user itself).
+* **New items from Discord (`/new`):** The command's options (type, folder, tags, favourite, TOTP, SSO,
   custom fields "Name=Value; …", hidden ones) plus a form (name, user name,
   password, websites, notes) become a `BotRequest { version, id,
   created_at, item: BotItem }`, written as

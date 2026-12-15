@@ -35,10 +35,20 @@ pub const ITEM_GONE: &str = "This entry is no longer shared with the bot.";
 pub const NO_FILE: &str =
     "The bot file could not be read yet. Check the Discord bot folder and key in Keystead.";
 pub const NOT_FOUND: &str = "No matching entry found.";
-pub const SERVER_ONLY: &str =
-    "“In this server” only works in a server channel. Use “By DM” instead.";
+pub const SERVER_ONLY: &str = "“In this chat” needs a chat the other person can see: a server channel, or your DM with them. Run `/share` there.";
 pub const NO_BOTS: &str = "You can't share with a bot.";
-pub const DM_FAILED: &str = "The DM could not be delivered (the recipient probably doesn't allow DMs from server members). Share it “In this server” instead.";
+pub const DM_FAILED: &str = "The DM could not be delivered: the bot can only write to people it shares a server with, and only if they allow DMs. Open your own DM with them, run `/share` there and pick “In this chat”.";
+pub const FORM_EXPIRED: &str =
+    "This form has expired (the bot was restarted). Run the command again.";
+pub const EDIT_TOO_LONG: &str =
+    "This entry holds more text than a Discord form can take. Edit it in Keystead.";
+pub const IMPORT_BAD_TYPE: &str = "I can import a `.csv` (Chrome, Edge, Firefox, Bitwarden or a plain table) or a Bitwarden `.json` export.";
+pub const IMPORT_TOO_LARGE: &str = "This file is too large (5 MB at most).";
+pub const IMPORT_FAILED: &str = "The file could not be fetched from Discord. Nothing was imported.";
+pub const NOTHING_LISTED: &str = "No entries match.";
+pub const QUEUE_FAILED: &str = "The request could not be stored (the bot's inbox folder is not writable). Nothing was changed.";
+/// When a queued request takes effect.
+pub const WHEN: &str = "It takes effect as soon as Keystead on your PC is open and unlocked.";
 pub const NEW_NO_NAME: &str = "An entry needs a name. Nothing was saved.";
 pub const NEW_FAILED: &str =
     "The entry could not be stored (the bot's inbox folder is not writable). Nothing was saved.";
@@ -436,7 +446,7 @@ pub fn share_confirm_dm(recipient_id: u64, item_name: &str) -> String {
 /// The answer of the item card's "Share" button.
 pub fn share_hint(item_name: &str) -> String {
     format!(
-        "To share it, use `/share` with the entry **{}**, the recipient and how: “In this server” or “By DM”.",
+        "To share it, use `/share` with the entry **{}**, the recipient and how: “In this chat” or “By DM”.",
         escape_max(item_name, LABEL_MAX)
     )
 }
@@ -517,8 +527,13 @@ pub fn help_card() -> Card {
     let text = [
         line("/search", "find logins and notes, pick one from the list"),
         line("/show", "open one entry (suggests names while you type)"),
+        line("/list", "browse by folder, tag or favorites"),
+        line("/code", "the current one-time code of an entry"),
         line("/new", "add a login or note to Keystead"),
-        line("/share", "give a login to someone: in this server or by DM"),
+        line("/edit", "change an entry"),
+        line("/delete", "move an entry to the trash"),
+        line("/import", "drop in a CSV or Bitwarden JSON file"),
+        line("/share", "give a login to someone: in this chat or by DM"),
         line("/generate", "make a strong password"),
         line("/status", "vault, entries, shares, what is waiting"),
     ]
@@ -526,7 +541,7 @@ pub fn help_card() -> Card {
     plain_card(
         "Keystead bot",
         Some(format!(
-            "{text}\n\nEverything I answer is visible only to you. Passwords, codes and notes are hidden until you tap them."
+            "{text}\n\nEverything I answer is visible only to you. Passwords, codes and notes are hidden until you tap them. Add me to your account (not just a server) and the commands work in every chat – so you can share with people outside your servers from your DM with them."
         )),
         Vec::new(),
     )
@@ -599,6 +614,48 @@ pub fn new_item_card(item: &BotItem) -> Card {
         ),
         fields,
         footer: "Keystead".to_owned(),
+    }
+}
+
+/// The question of `/delete`.
+pub fn delete_confirm(name: &str) -> String {
+    format!(
+        "Move **{}** to the trash? You can restore it from the trash in Keystead.",
+        escape_max(name, LABEL_MAX)
+    )
+}
+
+/// The answer after a `/delete` was confirmed.
+pub fn delete_queued(name: &str) -> String {
+    format!(
+        "**{}** goes to the trash. {WHEN}",
+        escape_max(name, LABEL_MAX)
+    )
+}
+
+/// The answer after the form of `/edit` was sent.
+pub fn edit_queued(name: &str) -> String {
+    format!(
+        "Your changes to **{}** are saved. {WHEN}",
+        escape_max(name, LABEL_MAX)
+    )
+}
+
+/// The answer after `/import` took a file.
+pub fn import_queued(file: &str, bytes: usize) -> String {
+    format!(
+        "**{}** ({} KB) is queued for import. Entries you already have are skipped. {WHEN}",
+        escape_max(file, LABEL_MAX),
+        bytes.div_ceil(1024)
+    )
+}
+
+/// The text above the result list of `/list`.
+pub fn list_header(shown: usize, total: usize) -> String {
+    if shown == total {
+        format!("📋 {total} entries:")
+    } else {
+        format!("📋 {total} entries, showing the first {shown}:")
     }
 }
 
@@ -921,7 +978,10 @@ mod tests {
         assert!(format!("{:?}", status_card(Some(&file), 3, 2)).contains("2 new"));
         let none = status_card(None, 0, 0);
         assert!(none.description.unwrap().contains("bot file"));
-        assert!(help_card().description.unwrap().contains("/new"));
+        assert!(help_card().description.unwrap().contains("/import"));
+        assert!(delete_confirm("a*b").contains("a\\*b"));
+        assert!(import_queued("x.csv", 1500).contains("(2 KB)"));
+        assert_eq!(list_header(25, 61), "📋 61 entries, showing the first 25:");
         assert!(!s.contains("a|b"));
     }
 

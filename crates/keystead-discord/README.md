@@ -21,8 +21,13 @@ Alle Antworten sind auf Deutsch. Nur die Discord-Konten in
 | --- | --- |
 | `/search query:<text>` | Sucht in Name, Benutzername, Webseiten, Ordner, Tags und SSO-Angaben (beste Treffer zuerst, höchstens 25) und zeigt eine Auswahlliste. Ein Treffer öffnet die Eintragskarte. |
 | `/show item:<…>` | Zeigt die Eintragskarte. Das Feld schlägt beim Tippen passende Einträge vor. |
-| `/share item:<…> to:<@user> how:<In this server\|By DM> [hours:<1–720>]` | Teilt einen Eintrag (siehe unten). |
+| `/list [folder] [tag] [favorites]` | Einträge nach Ordner, Tag oder Favoriten durchblättern. |
+| `/code item:<…>` | Der aktuelle Einmalcode eines Eintrags. |
+| `/share item:<…> to:<@user> how:<In this chat\|By DM> [hours:<1–720>]` | Teilt einen Eintrag (siehe unten). |
 | `/new [type:<Login\|Note>] [folder] [tags] [favorite] [totp] [sso_provider] [sso_account] [fields] [hidden_fields]` | Legt einen neuen Eintrag an (siehe unten). |
+| `/edit item:<…> [folder] [tags] [favorite] [totp]` | Ändert einen Eintrag: das Formular kommt ausgefüllt. |
+| `/delete item:<…>` | Legt einen Eintrag nach Rückfrage in den Papierkorb. |
+| `/import file:<Datei>` | Importiert eine `.csv` (Chrome, Edge, Firefox, Bitwarden …) oder einen Bitwarden-`.json`-Export (höchstens 5 MB); vorhandene Einträge werden übersprungen. |
 | `/generate [length] [symbols]` | Erzeugt ein starkes Passwort (nur für dich sichtbar). |
 | `/status` | Tresorname, Anzahl Einträge, wann die Datei geschrieben wurde, aktive Freigaben, neu angelegte Einträge, die noch auf Keystead warten. |
 | `/help` | Kurze Übersicht der Befehle. |
@@ -62,7 +67,7 @@ nur hinzufügen – nichts ändern oder löschen.
 
 ### Teilen
 
-- **In this server:** Der Bot schreibt eine normale Nachricht in den Kanal:
+- **In this chat:** Der Bot schreibt eine normale Nachricht in den Kanal:
   „@Empfänger, @du hat dir „Name“ geteilt.“ mit dem Button
   **„Login anzeigen“**. In dieser Nachricht steht **kein Geheimnis**. Nur der
   Empfänger kann den Button benutzen und bekommt Benutzername, Passwort,
@@ -74,11 +79,21 @@ nur hinzufügen – nichts ändern oder löschen.
   „Dieser Eintrag ist nicht mehr freigegeben.“.
 - **By DM:** Der Bot schickt dem Empfänger den Login als Direktnachricht.
   Erlaubt der Empfänger keine DMs, sagt dir der Bot das und schlägt
-  „In this server“ vor. Eine DM bleibt bestehen, bis der Empfänger sie löscht.
+  „In this chat“ vor. Eine DM bleibt bestehen, bis der Empfänger sie löscht.
 
 **Freigaben liegen nur im Arbeitsspeicher.** Startet der Bot neu (Update,
 NAS-Neustart), sind alle „In this server“-Freigaben ungültig; der Button antwortet
 dann „This share has expired …“. Einfach neu teilen.
+
+**Leute außerhalb deiner Server:** Ein Bot kann niemandem schreiben, mit dem
+er keinen Server teilt. Füge den Bot deshalb zusätzlich **deinem Konto**
+hinzu (Developer Portal → Installation → „User Install“ einschalten, dann
+den Installationslink öffnen und „Zu meinen Apps hinzufügen“). Danach gehen
+die Befehle in jedem Chat: Öffne deinen DM mit der Person, tippe `/share`
+und wähle „In this chat“ – nur sie kann den Button benutzen.
+
+`/edit`, `/delete` und `/import` laufen wie `/new` über den Eingangsordner:
+Keystead am PC führt sie aus, sobald der Tresor dort offen ist.
 
 ## 1. Discord-Anwendung und Bot anlegen
 

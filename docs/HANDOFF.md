@@ -1788,7 +1788,20 @@ Export von Bitwarden-Dateien bleiben als Funktion). Dazu:
   `/status`, `/help`; Karte mit Buttons (Passwort kopieren, neuer Code,
   Teilen, Webseite öffnen). **Auto-Update:** der Release-Lauf hängt das
   Bot-Image an (`keystead-discord-linux-amd64.tar.gz`), auf dem NAS holt
-  `update.sh` per Cron (alle 30 min) das neueste und startet neu.
+  `update.sh` (systemd-Timer des Benutzers, alle 30 min) das neueste und
+  startet neu. **Ausbau:** `/edit`, `/delete` (Papierkorb), `/import`
+  (CSV/Bitwarden-JSON als Anhang), `/code`, `/list`; Aufträge als
+  `BotRequest.action` (Version 2), der Desktop führt sie einzeln aus
+  (`apply_discord_request`). Befehle sind auch für die Installation am
+  Benutzerkonto angemeldet: dann gehen sie in jedem Chat, und `/share` „In
+  this chat“ erreicht Leute außerhalb der Server (im eigenen DM mit ihnen).
+  Offen (Entscheidung des Besitzers): Tresor anlegen/wechseln über Discord –
+  bräuchte das Master-Passwort in Discord.
+- **Update startet die App wieder sichtbar:** das Setup startet nach einem
+  In-App-Update mit `--updated` (statt mit den Argumenten des alten
+  Prozesses, z. B. `--background` vom Browser) – das Fenster kommt auch bei
+  „Im Tray starten“. Wirkt ab dem Update, das eine Version mit dieser
+  Änderung ausführt.
 - Offen: am Gerät mit echtem Bot-Token prüfen; ältere App-Versionen (Handy
   vor diesem Stand) verlieren `discord`/`sso` eines Eintrags, wenn sie ihn
   speichern.

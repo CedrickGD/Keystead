@@ -101,11 +101,18 @@ mod wipe;
 #[cfg(desktop)]
 pub const BACKGROUND_ARG: &str = keystead_bridge::host::BACKGROUND_ARG;
 
-/// Runs the desktop app; returns the process exit code. `background`:
-/// start hidden (`--background`, see [`BACKGROUND_ARG`]).
+/// The setup of an in-app update starts the new version with this
+/// argument (`update::build_updater`): the window is shown even with
+/// "start in tray" – the user was in the app when they updated.
 #[cfg(desktop)]
-pub fn run_desktop(background: bool) -> i32 {
-    gui::run(background)
+pub const UPDATED_ARG: &str = "--updated";
+
+/// Runs the desktop app; returns the process exit code. `background`:
+/// start hidden (`--background`, see [`BACKGROUND_ARG`]). `after_update`:
+/// started by the update's setup ([`UPDATED_ARG`]) – show the window.
+#[cfg(desktop)]
+pub fn run_desktop(background: bool, after_update: bool) -> i32 {
+    gui::run(background, after_update)
 }
 
 /// Terminal mode, before `keystead_tui::run()`: gives the TUI its own

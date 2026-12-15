@@ -1711,6 +1711,22 @@ pub fn import_into(
     vault.commit_import(plan, ConflictMode::Skip)
 }
 
+/// [`import_into`] for a text that is already in memory (`csv` or
+/// `bitwarden_json`; other formats → `invalid_input:format <x>`).
+pub fn import_text_into(
+    vault: &mut UnlockedVault,
+    format: &str,
+    text: &str,
+) -> Result<ImportReport> {
+    let parsed = match format.parse()? {
+        ImportFormat::Csv => parse_csv(text)?,
+        ImportFormat::BitwardenJson => parse_bitwarden_json(text)?,
+        other => return Err(Error::invalid(format!("format {other}"))),
+    };
+    let plan = plan_import(vault.data(), parsed);
+    vault.commit_import(plan, ConflictMode::Skip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

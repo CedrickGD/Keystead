@@ -29,8 +29,11 @@ fn main() {
     }
 
     // 3. Desktop app.
-    let background = args.iter().any(|a| a == keystead_lib::BACKGROUND_ARG);
-    std::process::exit(keystead_lib::run_desktop(background));
+    // After an in-app update the setup starts the app with `--updated`:
+    // the window comes back, whatever the old instance was started with.
+    let after_update = args.iter().any(|a| a == keystead_lib::UPDATED_ARG);
+    let background = !after_update && args.iter().any(|a| a == keystead_lib::BACKGROUND_ARG);
+    std::process::exit(keystead_lib::run_desktop(background, after_update));
 }
 
 /// The phone starts through the library's `tauri::mobile_entry_point`

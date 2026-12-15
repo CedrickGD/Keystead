@@ -573,6 +573,12 @@ fn build_updater(
     app.updater_builder()
         .endpoints(vec![url])?
         .timeout(CHECK_TIMEOUT)
+        // Windows: the setup restarts the app (`/R`) – not with this
+        // process's arguments, as the plugin would do (an instance the
+        // browser started with `--background` came back hidden), but with
+        // `--updated`, which shows the window (`main.rs`).
+        .restart_after_install(false)
+        .installer_args(["/R", "/ARGS", crate::UPDATED_ARG])
         // Windows: runs once the setup is written, right before it is started
         // and the process ends with `exit(0)` – no `RunEvent::Exit`, so no
         // `Core::shutdown`. Replaces the plugin's default hook, whose

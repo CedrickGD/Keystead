@@ -17,7 +17,9 @@
 //! [`BOT_INBOX_DIR`] next to the bot file. The desktop app adds it to the
 //! vault the next time that vault is open
 //! ([`crate::vault::UnlockedVault::add_discord_items`]) and deletes the
-//! file. The bot can only add; it never changes or deletes an item.
+//! file. Besides adding, a request can change an item, move it to the
+//! trash or carry an import file ([`BotAction`]); the bot never deletes
+//! anything for good and never sees more than the bot file.
 
 use std::path::{Path, PathBuf};
 
@@ -46,10 +48,15 @@ pub const BOT_INBOX_DIR: &str = "keystead-discord-inbox";
 pub const BOT_REQUEST_EXT: &str = "ksadd";
 /// First bytes of a request file (format version 1).
 pub const BOT_REQUEST_MAGIC: &[u8; 8] = b"KSADD\x001\n";
-/// Version inside the JSON.
+/// Version inside the JSON of a request that adds an item.
 pub const BOT_REQUEST_VERSION: u32 = 1;
+/// Version of every other request ([`BotAction`]); builds that only know
+/// version 1 refuse it instead of adding a wrong item.
+pub const BOT_REQUEST_VERSION_ACTIONS: u32 = 2;
 /// A request file larger than this is refused.
-pub const BOT_REQUEST_MAX_BYTES: usize = 256 * 1024;
+pub const BOT_REQUEST_MAX_BYTES: usize = 12 * 1024 * 1024;
+/// An import file the bot takes is at most this large.
+pub const BOT_IMPORT_MAX_BYTES: usize = 5 * 1024 * 1024;
 /// Custom fields of an item beyond this are dropped.
 pub const BOT_FIELDS_MAX: usize = 20;
 
@@ -126,8 +133,51 @@ pub struct BotRequest {
     pub id: String,
     /// Unix ms when the bot took the request.
     pub created_at: i64,
-    /// The item; `id` and `updated_at` are ignored.
+    /// What to do. Missing (version 1) → add.
+    pub action: BotAction,
+    /// The item. Add: `id` and `updated_at` are ignored. Update and trash:
+    /// `id` names the item.
     pub item: BotItem,
+    /// Update: the parts of `item` to take over ([`BotItem`] field names:
+    /// `name`, `username`, `password`, `uris`, `notes`, `folder`, `tags`,
+    /// `favorite`, `totp`); everything else stays.
+    pub set: Vec<String>,
+    /// Import: the file.
+    pub import: Option<BotImport>,
+}
+
+/// What a [`BotRequest`] asks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BotAction {
+    #[default]
+    Add,
+    /// Change parts of the item `item.id`.
+    Update,
+    /// Move the item `item.id` to the trash.
+    Trash,
+    /// Import the file in `import` (existing items are skipped).
+    Import,
+}
+
+/// An import file on its way into the vault. `Debug` never prints it.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BotImport {
+    /// `"csv"` or `"bitwarden_json"` ([`crate::import::ImportFormat`]).
+    pub format: String,
+    /// File name as uploaded (for the log only).
+    pub name: String,
+    pub text: String,
+}
+
+impl std::fmt::Debug for BotImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BotImport")
+            .field("format", &self.format)
+            .field("text_len", &self.text.len())
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for BotItem {
@@ -301,6 +351,31 @@ pub fn new_request(item: BotItem, now: i64) -> BotRequest {
         id: util::new_id(),
         created_at: now,
         item,
+        ..Default::default()
+    }
+}
+
+/// A request that changes (`set` names the parts) or trashes `item.id`.
+pub fn new_action_request(action: BotAction, item: BotItem, set: &[&str], now: i64) -> BotRequest {
+    BotRequest {
+        version: BOT_REQUEST_VERSION_ACTIONS,
+        action,
+        set: set.iter().map(|s| (*s).to_owned()).collect(),
+        ..new_request(item, now)
+    }
+}
+
+/// A request that imports `text` (`format`: `"csv"` or `"bitwarden_json"`).
+pub fn new_import_request(format: &str, name: &str, text: String, now: i64) -> BotRequest {
+    BotRequest {
+        version: BOT_REQUEST_VERSION_ACTIONS,
+        action: BotAction::Import,
+        import: Some(BotImport {
+            format: format.to_owned(),
+            name: name.to_owned(),
+            text,
+        }),
+        ..new_request(BotItem::default(), now)
     }
 }
 
@@ -318,7 +393,13 @@ pub fn open_bot_request(key: &SecretKey, bytes: &[u8]) -> Result<BotRequest> {
     }
     let json = open(BOT_REQUEST_MAGIC, key, bytes, "not_a_bot_request")?;
     let request: BotRequest = serde_json::from_slice(&json)?;
-    if request.version != BOT_REQUEST_VERSION {
+    let known = match request.action {
+        BotAction::Add => {
+            request.version == BOT_REQUEST_VERSION || request.version == BOT_REQUEST_VERSION_ACTIONS
+        }
+        _ => request.version == BOT_REQUEST_VERSION_ACTIONS,
+    };
+    if !known {
         return Err(Error::Unsupported("bot_request_version".into()));
     }
     Ok(request)
@@ -552,6 +633,32 @@ mod tests {
             id: "../x".into(),
             ..req
         };
+        // Other actions travel as version 2 and are refused as version 1.
+        let trash = new_action_request(
+            BotAction::Trash,
+            BotItem {
+                id: "l1".into(),
+                ..Default::default()
+            },
+            &[],
+            9,
+        );
+        let sealed = seal_bot_request(&key, &trash).unwrap();
+        assert_eq!(
+            open_bot_request(&key, &sealed).unwrap().action,
+            BotAction::Trash
+        );
+        let downgraded = BotRequest {
+            version: BOT_REQUEST_VERSION,
+            ..trash
+        };
+        let sealed = seal_bot_request(&key, &downgraded).unwrap();
+        assert_eq!(
+            open_bot_request(&key, &sealed).unwrap_err().code(),
+            "unsupported:bot_request_version"
+        );
+        let import = new_import_request("csv", "x.csv", "name,password\na,s3cret-pw".into(), 1);
+        assert!(!format!("{import:?}").contains("s3cret"));
         assert_eq!(
             write_bot_request(&inbox, &key, &bad).unwrap_err().code(),
             "invalid_input:bot_request_id"
