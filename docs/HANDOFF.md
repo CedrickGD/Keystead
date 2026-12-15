@@ -1774,6 +1774,16 @@ Export von Bitwarden-Dateien bleiben als Funktion). Dazu:
   Ordner; der Bot in `crates/keystead-discord` (Docker auf dem NAS) liest
   ihn. Vertrag: „Discord bot“ in ARCHITECTURE. Teilen im Server (Button nur
   für den Empfänger, läuft ab) oder per DM; Freigaben nur im Speicher.
+- **Bot läuft (2026-12-15)** auf dem NAS des Besitzers
+  (`/volume1/docker/keystead-discord`, Image auf dem PC gebaut und per
+  `docker save | ssh nas docker load` übertragen). Schalter „Alle Einträge
+  freigeben“ (`DiscordBotConfig.share_all`). **`/neu`** legt Logins und
+  Notizen über Discord an (Optionen + Formular → `BotRequest`-Datei im
+  Ordner `keystead-discord-inbox`, der Desktop übernimmt sie beim
+  30-s-Check in den offenen Tresor, `discord_bot::import_inbox`); der Bot
+  kann nur hinzufügen. Die Karte zeigt jetzt auch Notizen eines Logins und
+  eigene Felder. Der Datenordner ist dafür im Container beschreibbar
+  eingehängt.
 - Offen: am Gerät mit echtem Bot-Token prüfen; ältere App-Versionen (Handy
   vor diesem Stand) verlieren `discord`/`sso` eines Eintrags, wenn sie ihn
   speichern.

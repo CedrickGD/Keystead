@@ -1106,7 +1106,12 @@ fn the_scheduler_follows_the_vault_session() {
         .unwrap();
     wait_for(&core, &["a.example.com"], "after a save");
     assert!(started.elapsed() >= CHANGE_DELAY);
-    assert!(core.emitted().iter().any(|(e, _)| e == EVENT_ICONS));
+    // The event follows the save on the fetcher's thread: give it a moment.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !core.emitted().iter().any(|(e, _)| e == EVENT_ICONS) {
+        assert!(Instant::now() < deadline, "no icons event after the save");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // Another vault opened (switch): its sites follow ~5 s later.
     let mut other = core

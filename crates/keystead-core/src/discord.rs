@@ -10,15 +10,26 @@
 //!
 //! File layout: [`BOT_FILE_MAGIC`] ‖ 24-byte nonce ‖ XChaCha20-Poly1305
 //! ciphertext of the JSON [`BotFile`] (tag appended), the magic as AAD.
+//!
+//! The other direction: an item the owner types into Discord (`/neu`) is
+//! written by the bot as a [`BotRequest`] file – same layout with
+//! [`BOT_REQUEST_MAGIC`], sealed with the same key – into the folder
+//! [`BOT_INBOX_DIR`] next to the bot file. The desktop app adds it to the
+//! vault the next time that vault is open
+//! ([`crate::vault::UnlockedVault::add_discord_items`]) and deletes the
+//! file. The bot can only add; it never changes or deletes an item.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::{self, SecretKey, KEY_LEN, NONCE_LEN};
 use crate::error::{Error, Result};
 use crate::format;
-use crate::model::{ItemType, SsoData, VaultData};
+use crate::model::{
+    CustomField, FieldKind, Folder, ItemType, LoginUri, SsoData, VaultData, VaultItem,
+};
+use crate::util;
 
 /// Name of the bot file inside the chosen folder.
 pub const BOT_FILE_NAME: &str = "keystead-discord.ksbot";
@@ -28,6 +39,19 @@ pub const BOT_FILE_MAGIC: &[u8; 8] = b"KSBOT\x001\n";
 pub const BOT_FILE_VERSION: u32 = 1;
 /// A bot file larger than this is refused when read.
 pub const BOT_FILE_MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// Folder inside the bot folder the bot writes [`BotRequest`] files into.
+pub const BOT_INBOX_DIR: &str = "keystead-discord-inbox";
+/// Extension of a request file.
+pub const BOT_REQUEST_EXT: &str = "ksadd";
+/// First bytes of a request file (format version 1).
+pub const BOT_REQUEST_MAGIC: &[u8; 8] = b"KSADD\x001\n";
+/// Version inside the JSON.
+pub const BOT_REQUEST_VERSION: u32 = 1;
+/// A request file larger than this is refused.
+pub const BOT_REQUEST_MAX_BYTES: usize = 256 * 1024;
+/// Custom fields of an item beyond this are dropped.
+pub const BOT_FIELDS_MAX: usize = 20;
 
 /// The decrypted content of a bot file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -67,7 +91,43 @@ pub struct BotItem {
     pub totp: String,
     pub notes: String,
     pub sso: Option<SsoData>,
+    /// Custom fields (text and hidden ones; a boolean field as "true" /
+    /// "false"). Missing in older files → empty.
+    pub fields: Vec<BotField>,
     pub updated_at: i64,
+}
+
+/// A custom field as the bot sees it. `Debug` never prints the value.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BotField {
+    pub name: String,
+    pub value: String,
+    /// Masked like a password.
+    pub hidden: bool,
+}
+
+impl std::fmt::Debug for BotField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BotField")
+            .field("name", &self.name)
+            .field("value_len", &self.value.len())
+            .field("hidden", &self.hidden)
+            .finish()
+    }
+}
+
+/// A new item the owner entered in Discord, on its way into the vault.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BotRequest {
+    pub version: u32,
+    /// Random id of this request (also part of the file name).
+    pub id: String,
+    /// Unix ms when the bot took the request.
+    pub created_at: i64,
+    /// The item; `id` and `updated_at` are ignored.
+    pub item: BotItem,
 }
 
 impl std::fmt::Debug for BotItem {
@@ -146,6 +206,17 @@ pub fn bot_file(data: &VaultData, vault_name: &str, now: i64) -> BotFile {
                 totp: login.map(|l| l.totp.trim().to_owned()).unwrap_or_default(),
                 notes: i.notes.clone(),
                 sso: login.and_then(|l| l.sso.clone()),
+                fields: i
+                    .fields
+                    .iter()
+                    .filter(|f| !f.name.trim().is_empty() || !f.value.is_empty())
+                    .take(BOT_FIELDS_MAX)
+                    .map(|f| BotField {
+                        name: f.name.clone(),
+                        value: f.value.clone(),
+                        hidden: f.kind == FieldKind::Hidden,
+                    })
+                    .collect(),
                 updated_at: i.updated_at,
             })
         })
@@ -158,16 +229,37 @@ pub fn bot_file(data: &VaultData, vault_name: &str, now: i64) -> BotFile {
     }
 }
 
+/// `magic` ‖ nonce ‖ ciphertext of `json`, the magic as AAD.
+fn seal(magic: &[u8; 8], key: &SecretKey, json: &[u8]) -> Result<Vec<u8>> {
+    let sealed = crypto::seal(key, json, magic)?;
+    let mut out = Vec::with_capacity(magic.len() + NONCE_LEN + sealed.ciphertext.len());
+    out.extend_from_slice(magic);
+    out.extend_from_slice(&sealed.nonce);
+    out.extend_from_slice(&sealed.ciphertext);
+    Ok(out)
+}
+
+/// The JSON inside a file made by [`seal`]. A missing magic →
+/// `corrupt:<not_code>`.
+fn open(
+    magic: &[u8; 8],
+    key: &SecretKey,
+    bytes: &[u8],
+    not_code: &str,
+) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+    let rest = bytes
+        .strip_prefix(&magic[..])
+        .filter(|r| r.len() > NONCE_LEN)
+        .ok_or_else(|| Error::corrupt(not_code))?;
+    let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
+    crypto::open(key, nonce, ciphertext, magic)
+}
+
 /// Seals `file` with the bot key (as [`new_key`] makes it).
 pub fn seal_bot_file(key: &str, file: &BotFile) -> Result<Vec<u8>> {
     let key = parse_key(key)?;
     let json = zeroize::Zeroizing::new(serde_json::to_vec(file)?);
-    let sealed = crypto::seal(&key, &json, BOT_FILE_MAGIC)?;
-    let mut out = Vec::with_capacity(BOT_FILE_MAGIC.len() + NONCE_LEN + sealed.ciphertext.len());
-    out.extend_from_slice(BOT_FILE_MAGIC);
-    out.extend_from_slice(&sealed.nonce);
-    out.extend_from_slice(&sealed.ciphertext);
-    Ok(out)
+    seal(BOT_FILE_MAGIC, &key, &json)
 }
 
 /// Opens a bot file. Not a bot file → `corrupt:not_a_bot_file`; wrong key
@@ -176,12 +268,7 @@ pub fn open_bot_file(key: &SecretKey, bytes: &[u8]) -> Result<BotFile> {
     if bytes.len() > BOT_FILE_MAX_BYTES {
         return Err(Error::corrupt("bot_file_too_large"));
     }
-    let rest = bytes
-        .strip_prefix(&BOT_FILE_MAGIC[..])
-        .filter(|r| r.len() > NONCE_LEN)
-        .ok_or_else(|| Error::corrupt("not_a_bot_file"))?;
-    let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
-    let json = crypto::open(key, nonce, ciphertext, BOT_FILE_MAGIC)?;
+    let json = open(BOT_FILE_MAGIC, key, bytes, "not_a_bot_file")?;
     let file: BotFile = serde_json::from_slice(&json)?;
     if file.version != BOT_FILE_VERSION {
         return Err(Error::Unsupported("bot_file_version".into()));
@@ -207,10 +294,116 @@ pub fn write_bot_file(
     Ok(file.items.len())
 }
 
+/// A request for `item` with a fresh random id.
+pub fn new_request(item: BotItem, now: i64) -> BotRequest {
+    BotRequest {
+        version: BOT_REQUEST_VERSION,
+        id: util::new_id(),
+        created_at: now,
+        item,
+    }
+}
+
+/// Seals `request` with the bot key.
+pub fn seal_bot_request(key: &SecretKey, request: &BotRequest) -> Result<Vec<u8>> {
+    let json = zeroize::Zeroizing::new(serde_json::to_vec(request)?);
+    seal(BOT_REQUEST_MAGIC, key, &json)
+}
+
+/// Opens a request file. Not one → `corrupt:not_a_bot_request`; wrong key
+/// or tampered → `corrupt:authentication failed`.
+pub fn open_bot_request(key: &SecretKey, bytes: &[u8]) -> Result<BotRequest> {
+    if bytes.len() > BOT_REQUEST_MAX_BYTES {
+        return Err(Error::corrupt("bot_request_too_large"));
+    }
+    let json = open(BOT_REQUEST_MAGIC, key, bytes, "not_a_bot_request")?;
+    let request: BotRequest = serde_json::from_slice(&json)?;
+    if request.version != BOT_REQUEST_VERSION {
+        return Err(Error::Unsupported("bot_request_version".into()));
+    }
+    Ok(request)
+}
+
+/// Seals `request` and writes it atomically into `inbox` (created if
+/// missing) as `<created_at>-<id>.`[`BOT_REQUEST_EXT`]. Returns the path.
+pub fn write_bot_request(inbox: &Path, key: &SecretKey, request: &BotRequest) -> Result<PathBuf> {
+    // The id becomes part of a file name.
+    if request.id.is_empty()
+        || !request
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Err(Error::invalid("bot_request_id"));
+    }
+    let bytes = seal_bot_request(key, request)?;
+    let path = inbox.join(format!(
+        "{:013}-{}.{BOT_REQUEST_EXT}",
+        request.created_at.max(0),
+        request.id
+    ));
+    format::write_atomic(&path, &bytes, false)?;
+    Ok(path)
+}
+
+/// The vault item of `request` (marked "für Discord", so the bot sees what
+/// it added) and, if the request names a folder, that folder with a
+/// placeholder id the item refers to – for
+/// [`crate::vault::UnlockedVault::import_items`], which merges it with an
+/// existing folder of that name.
+pub fn request_item(request: &BotRequest) -> (VaultItem, Option<Folder>) {
+    let src = &request.item;
+    let item_type = match src.kind {
+        BotItemKind::Login => ItemType::Login,
+        BotItemKind::Note => ItemType::Note,
+    };
+    let mut item = VaultItem::new(item_type, src.name.trim());
+    item.discord = true;
+    item.favorite = src.favorite;
+    item.tags = src.tags.clone();
+    item.notes = src.notes.clone();
+    item.fields = src
+        .fields
+        .iter()
+        .filter(|f| !f.name.trim().is_empty() || !f.value.is_empty())
+        .take(BOT_FIELDS_MAX)
+        .map(|f| CustomField {
+            name: f.name.trim().to_owned(),
+            value: f.value.clone(),
+            kind: if f.hidden {
+                FieldKind::Hidden
+            } else {
+                FieldKind::Text
+            },
+        })
+        .collect();
+    if let Some(login) = item.login.as_mut() {
+        login.username = src.username.trim().to_owned();
+        login.password = src.password.clone();
+        login.totp = src.totp.trim().to_owned();
+        login.uris = src
+            .uris
+            .iter()
+            .map(|u| u.trim())
+            .filter(|u| !u.is_empty())
+            .map(|u| LoginUri {
+                uri: u.to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        login.sso = src.sso.clone();
+    }
+    let folder = (!src.folder.trim().is_empty()).then(|| Folder {
+        id: format!("discord-request:{}", request.id),
+        name: src.folder.trim().to_owned(),
+    });
+    item.folder_id = folder.as_ref().map(|f| f.id.clone());
+    (item, folder)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Folder, LoginUri, VaultItem};
 
     fn data() -> VaultData {
         let mut login = VaultItem::new(ItemType::Login, "Netflix");
@@ -295,6 +488,110 @@ mod tests {
             open_bot_file(&other, b"hello").unwrap_err().code(),
             "corrupt:not_a_bot_file"
         );
+    }
+
+    fn request() -> BotRequest {
+        new_request(
+            BotItem {
+                name: " Spotify ".into(),
+                folder: "streaming".into(),
+                tags: vec!["Musik".into()],
+                favorite: true,
+                username: "max".into(),
+                password: "s3cret-pw".into(),
+                uris: vec!["https://spotify.com".into(), " ".into()],
+                totp: " JBSWY3DPEHPK3PXP ".into(),
+                notes: "Familienabo".into(),
+                fields: vec![
+                    BotField {
+                        name: "PIN".into(),
+                        value: "4711".into(),
+                        hidden: true,
+                    },
+                    BotField::default(),
+                ],
+                ..Default::default()
+            },
+            5,
+        )
+    }
+
+    #[test]
+    fn request_round_trip_and_file() {
+        let key = parse_key(&new_key().unwrap()).unwrap();
+        let req = request();
+        assert_eq!(req.version, BOT_REQUEST_VERSION);
+        assert!(!format!("{req:?}").contains("s3cret"));
+        assert!(!format!("{req:?}").contains("4711"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = dir.path().join(BOT_INBOX_DIR);
+        let path = write_bot_request(&inbox, &key, &req).unwrap();
+        assert_eq!(path.extension().unwrap(), BOT_REQUEST_EXT);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(BOT_REQUEST_MAGIC));
+        assert!(!bytes.windows(9).any(|w| w == b"s3cret-pw"));
+        assert_eq!(open_bot_request(&key, &bytes).unwrap(), req);
+
+        let other = parse_key(&new_key().unwrap()).unwrap();
+        assert_eq!(
+            open_bot_request(&other, &bytes).unwrap_err().code(),
+            "corrupt:authentication failed"
+        );
+        // A bot file is not a request (and the other way round).
+        let file = seal_bot_file(&crypto::b64_encode(&key[..]), &BotFile::default()).unwrap();
+        assert_eq!(
+            open_bot_request(&key, &file).unwrap_err().code(),
+            "corrupt:not_a_bot_request"
+        );
+        assert_eq!(
+            open_bot_file(&key, &bytes).unwrap_err().code(),
+            "corrupt:not_a_bot_file"
+        );
+        let bad = BotRequest {
+            id: "../x".into(),
+            ..req
+        };
+        assert_eq!(
+            write_bot_request(&inbox, &key, &bad).unwrap_err().code(),
+            "invalid_input:bot_request_id"
+        );
+    }
+
+    #[test]
+    fn request_becomes_a_vault_item() {
+        let req = request();
+        let (item, folder) = request_item(&req);
+        assert_eq!(item.item_type, ItemType::Login);
+        assert_eq!(item.name, "Spotify");
+        assert!(item.discord && item.favorite);
+        assert_eq!(item.notes, "Familienabo");
+        let login = item.login.as_ref().unwrap();
+        assert_eq!(
+            (login.username.as_str(), login.password.as_str()),
+            ("max", "s3cret-pw")
+        );
+        assert_eq!(login.totp, "JBSWY3DPEHPK3PXP");
+        assert_eq!(login.uris.len(), 1);
+        assert_eq!(item.fields.len(), 1);
+        assert_eq!(item.fields[0].kind, FieldKind::Hidden);
+        let folder = folder.unwrap();
+        assert_eq!(folder.name, "streaming");
+        assert_eq!(item.folder_id.as_deref(), Some(folder.id.as_str()));
+
+        let note = new_request(
+            BotItem {
+                kind: BotItemKind::Note,
+                name: "WLAN".into(),
+                notes: "pw".into(),
+                username: "ignored".into(),
+                ..Default::default()
+            },
+            1,
+        );
+        let (item, folder) = request_item(&note);
+        assert_eq!(item.item_type, ItemType::Note);
+        assert!(item.login.is_none() && folder.is_none());
     }
 
     #[test]

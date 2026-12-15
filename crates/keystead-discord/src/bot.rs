@@ -6,27 +6,33 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use keystead_core::discord::{BotFile, BotItem};
+use keystead_core::discord::{self, BotFile, BotItem, BotItemKind};
 use serenity::all::{
-    ButtonStyle, Colour, Command, CommandInteraction, CommandOptionType, ComponentInteraction,
-    ComponentInteractionDataKind, Context, CreateActionRow, CreateAllowedMentions,
-    CreateAutocompleteResponse, CreateButton, CreateCommand, CreateCommandOption, CreateEmbed,
-    CreateEmbedFooter, CreateInteractionResponse, CreateInteractionResponseFollowup,
-    CreateInteractionResponseMessage, CreateMessage, CreateSelectMenu, CreateSelectMenuKind,
-    CreateSelectMenuOption, EditInteractionResponse, EventHandler, GuildId, Interaction, Ready,
-    ResolvedValue, UserId,
+    ActionRowComponent, ButtonStyle, Colour, Command, CommandInteraction, CommandOptionType,
+    ComponentInteraction, ComponentInteractionDataKind, Context, CreateActionRow,
+    CreateAllowedMentions, CreateAutocompleteResponse, CreateButton, CreateCommand,
+    CreateCommandOption, CreateEmbed, CreateEmbedFooter, CreateInputText,
+    CreateInteractionResponse, CreateInteractionResponseFollowup, CreateInteractionResponseMessage,
+    CreateMessage, CreateModal, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
+    EditInteractionResponse, EventHandler, GuildId, InputTextStyle, Interaction, ModalInteraction,
+    Ready, ResolvedValue, UserId,
 };
 use tracing::{error, info, warn};
 
 use crate::botfile::{BotSource, Refresh};
 use crate::config::{Config, MAX_SHARE_TTL_HOURS};
 use crate::format::{self, Card, CardFor, TotpView};
+use crate::newitem::{self, Form, NewOptions};
 use crate::search;
 use crate::shares::{self, Share, ShareDenied, ShareStore};
 
 const PICK_ID: &str = "ks:pick";
 const SHARE_PREFIX: &str = "ks:share:";
 const HINT_PREFIX: &str = "ks:hint:";
+const NEW_PREFIX: &str = "ks:new:";
+/// How long the options of a `/neu` wait for its form.
+const PENDING_TTL_MS: i64 = 60 * 60 * 1000;
+const PENDING_MAX: usize = 50;
 const COLOUR: Colour = Colour::new(0x2f6fed);
 
 /// How often the bot file is checked without a command.
@@ -43,11 +49,20 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The options of a `/neu` whose form is still open.
+struct PendingNew {
+    token: String,
+    user: u64,
+    options: NewOptions,
+    created_at: i64,
+}
+
 /// Everything the handlers share.
 pub struct State {
     pub config: Config,
     source: Mutex<BotSource>,
     shares: Mutex<ShareStore>,
+    pending: Mutex<Vec<PendingNew>>,
 }
 
 impl State {
@@ -57,7 +72,23 @@ impl State {
             config,
             source: Mutex::new(source),
             shares: Mutex::new(ShareStore::new()),
+            pending: Mutex::new(Vec::new()),
         }
+    }
+
+    /// New items in the inbox the desktop app has not taken over yet.
+    pub fn waiting(&self) -> usize {
+        std::fs::read_dir(&self.config.inbox)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| {
+                        e.path().extension().and_then(|x| x.to_str())
+                            == Some(discord::BOT_REQUEST_EXT)
+                    })
+                    .count()
+            })
+            .unwrap_or(0)
     }
 
     /// The current bot file, re-read first if it changed on disk.
@@ -79,7 +110,9 @@ impl State {
     /// Re-reads the file if needed and drops long-expired shares.
     pub fn tick(&self) {
         let _ = self.file();
-        lock(&self.shares).prune(now_ms());
+        let now = now_ms();
+        lock(&self.shares).prune(now);
+        lock(&self.pending).retain(|p| now - p.created_at < PENDING_TTL_MS);
     }
 }
 
@@ -94,6 +127,8 @@ pub fn commands() -> Vec<CreateCommand> {
             .required(true)
             .set_autocomplete(true)
     };
+    let text =
+        |name: &str, desc: &str| CreateCommandOption::new(CommandOptionType::String, name, desc);
     vec![
         CreateCommand::new("suche")
             .description("Logins und Notizen suchen")
@@ -130,6 +165,41 @@ pub fn commands() -> Vec<CreateCommand> {
                 .min_int_value(1)
                 .max_int_value(u64::from(MAX_SHARE_TTL_HOURS)),
             ),
+        CreateCommand::new("neu")
+            .description("Neuen Login oder eine Notiz in Keystead anlegen")
+            .add_option(
+                CreateCommandOption::new(
+                    CommandOptionType::String,
+                    "typ",
+                    "Was angelegt wird (Standard: Login)",
+                )
+                .add_string_choice("Login", "login")
+                .add_string_choice("Notiz", "note"),
+            )
+            .add_option(text(
+                "ordner",
+                "Ordner (wird angelegt, wenn es ihn noch nicht gibt)",
+            ))
+            .add_option(text("tags", "Tags, mit Komma getrennt"))
+            .add_option(CreateCommandOption::new(
+                CommandOptionType::Boolean,
+                "favorit",
+                "Als Favorit markieren",
+            ))
+            .add_option(text(
+                "totp",
+                "Schlüssel für Einmalcodes (TOTP) oder otpauth://-Link",
+            ))
+            .add_option(text(
+                "sso_anbieter",
+                "Anmeldung über … (z. B. Microsoft, Google)",
+            ))
+            .add_option(text("sso_konto", "Konto, mit dem du dich dort anmeldest"))
+            .add_option(text("felder", "Zusätzliche Felder: Name=Wert; Name2=Wert2"))
+            .add_option(text(
+                "geheime_felder",
+                "Verdeckte Felder: Name=Wert; Name2=Wert2",
+            )),
         CreateCommand::new("status").description("Zustand des Keystead-Bots"),
     ]
 }
@@ -184,6 +254,15 @@ fn str_opt<'a>(cmd: &'a CommandInteraction, name: &str) -> Option<&'a str> {
         .as_str()
 }
 
+fn bool_opt(cmd: &CommandInteraction, name: &str) -> Option<bool> {
+    cmd.data
+        .options
+        .iter()
+        .find(|o| o.name == name)?
+        .value
+        .as_bool()
+}
+
 fn int_opt(cmd: &CommandInteraction, name: &str) -> Option<i64> {
     cmd.data
         .options
@@ -221,6 +300,7 @@ impl EventHandler for Handler {
             Interaction::Command(cmd) => self.on_command(&ctx, &cmd).await,
             Interaction::Autocomplete(ac) => self.on_autocomplete(&ctx, &ac).await,
             Interaction::Component(comp) => self.on_component(&ctx, &comp).await,
+            Interaction::Modal(modal) => self.on_modal(&ctx, &modal).await,
             _ => {}
         }
     }
@@ -261,8 +341,12 @@ impl Handler {
         let file = self.state.file();
         if cmd.data.name == "status" {
             let active = lock(&self.state.shares).active(now_ms());
-            let text = format::status_text(file.as_deref(), active);
+            let text = format::status_text(file.as_deref(), active, self.state.waiting());
             return self.reply_cmd(ctx, cmd, ephemeral(text)).await;
+        }
+        if cmd.data.name == "neu" {
+            // Works without a bot file: it only writes into the inbox.
+            return self.cmd_new(ctx, cmd).await;
         }
         let Some(file) = file else {
             return self.reply_cmd(ctx, cmd, ephemeral(format::NO_FILE)).await;
@@ -278,6 +362,171 @@ impl Handler {
             }
             "teilen" => self.cmd_share(ctx, cmd, &file).await,
             _ => {}
+        }
+    }
+
+    /// `/neu`: keeps the options and opens the form for the rest.
+    async fn cmd_new(&self, ctx: &Context, cmd: &CommandInteraction) {
+        let opt = |name: &str| str_opt(cmd, name).unwrap_or("").to_owned();
+        let kind = if str_opt(cmd, "typ") == Some("note") {
+            BotItemKind::Note
+        } else {
+            BotItemKind::Login
+        };
+        let options = NewOptions {
+            kind,
+            folder: opt("ordner"),
+            tags: opt("tags"),
+            favorite: bool_opt(cmd, "favorit").unwrap_or(false),
+            totp: opt("totp"),
+            sso_provider: opt("sso_anbieter"),
+            sso_account: opt("sso_konto"),
+            fields: opt("felder"),
+            hidden_fields: opt("geheime_felder"),
+        };
+        let token = match shares::new_share_id() {
+            Ok(id) => id,
+            Err(e) => {
+                error!(error = %e.code(), "no random form id");
+                return self.reply_cmd(ctx, cmd, ephemeral(format::ERROR)).await;
+            }
+        };
+        {
+            let now = now_ms();
+            let mut pending = lock(&self.state.pending);
+            pending.retain(|p| now - p.created_at < PENDING_TTL_MS);
+            if pending.len() >= PENDING_MAX {
+                pending.remove(0);
+            }
+            pending.push(PendingNew {
+                token: token.clone(),
+                user: cmd.user.id.get(),
+                options,
+                created_at: now,
+            });
+        }
+        let input = |style, label: &str, id: &str, required: bool, max: u16| {
+            CreateActionRow::InputText(
+                CreateInputText::new(style, label, id)
+                    .required(required)
+                    .max_length(max),
+            )
+        };
+        let short = InputTextStyle::Short;
+        let mut rows = vec![input(short, "Name", newitem::F_NAME, true, 200)];
+        let title = if kind == BotItemKind::Login {
+            rows.push(input(
+                short,
+                "Benutzername",
+                newitem::F_USERNAME,
+                false,
+                500,
+            ));
+            rows.push(input(short, "Passwort", newitem::F_PASSWORD, false, 1000));
+            rows.push(input(
+                short,
+                "Webseite(n), mit Leerzeichen getrennt",
+                newitem::F_URIS,
+                false,
+                1000,
+            ));
+            rows.push(input(
+                InputTextStyle::Paragraph,
+                "Notizen",
+                newitem::F_NOTES,
+                false,
+                4000,
+            ));
+            "Neuer Login"
+        } else {
+            rows.push(input(
+                InputTextStyle::Paragraph,
+                "Notiz",
+                newitem::F_NOTES,
+                true,
+                4000,
+            ));
+            "Neue Notiz"
+        };
+        let modal = CreateModal::new(format!("{NEW_PREFIX}{token}"), title).components(rows);
+        self.reply_cmd(ctx, cmd, CreateInteractionResponse::Modal(modal))
+            .await
+    }
+
+    /// The form of `/neu` was sent: the item goes into the inbox.
+    async fn on_modal(&self, ctx: &Context, modal: &ModalInteraction) {
+        let Some(token) = modal.data.custom_id.strip_prefix(NEW_PREFIX) else {
+            return;
+        };
+        let user = modal.user.id.get();
+        let text = if !self.is_owner(modal.user.id) {
+            format::NO_ACCESS.to_owned()
+        } else {
+            let mut form = Form::default();
+            let mut is_login = false;
+            for row in &modal.data.components {
+                for component in &row.components {
+                    let ActionRowComponent::InputText(input) = component else {
+                        continue;
+                    };
+                    let value = input.value.clone().unwrap_or_default();
+                    match input.custom_id.as_str() {
+                        newitem::F_NAME => form.name = value,
+                        newitem::F_USERNAME => form.username = value,
+                        newitem::F_PASSWORD => {
+                            is_login = true;
+                            form.password = value;
+                        }
+                        newitem::F_URIS => form.uris = value,
+                        newitem::F_NOTES => form.notes = value,
+                        _ => {}
+                    }
+                }
+            }
+            let pending = {
+                let mut pending = lock(&self.state.pending);
+                pending
+                    .iter()
+                    .position(|p| p.token == token && p.user == user)
+                    .map(|i| pending.remove(i))
+            };
+            let options_lost = pending.is_none();
+            let options = pending.map(|p| p.options).unwrap_or_else(|| NewOptions {
+                kind: if is_login {
+                    BotItemKind::Login
+                } else {
+                    BotItemKind::Note
+                },
+                ..Default::default()
+            });
+            match newitem::build(&options, &form) {
+                None => format::NEW_NO_NAME.to_owned(),
+                Some(item) => {
+                    let request = discord::new_request(item, now_ms());
+                    match discord::write_bot_request(
+                        &self.state.config.inbox,
+                        &self.state.config.key,
+                        &request,
+                    ) {
+                        Ok(_) => {
+                            info!(user, kind = ?options.kind, "new item put into the inbox");
+                            let mut text = format::new_item_saved(&request.item.name);
+                            if options_lost {
+                                text.push_str("\n\n");
+                                text.push_str(format::NEW_OPTIONS_LOST);
+                            }
+                            text
+                        }
+                        Err(e) => {
+                            warn!(error = %e.code(), "writing a new item into the inbox failed");
+                            format::NEW_FAILED.to_owned()
+                        }
+                    }
+                }
+            }
+        };
+        if let Err(e) = modal.create_response(&ctx.http, ephemeral(text)).await {
+            warn!(error = %e, "answer to the form failed");
         }
     }
 

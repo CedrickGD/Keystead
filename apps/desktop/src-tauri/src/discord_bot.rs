@@ -10,12 +10,16 @@
 //! written on a thread of its own: a slow or offline NAS never blocks the
 //! app. The bot key never reaches the webview: `copy_discord_bot_key`
 //! puts it on the clipboard (cleared like a password).
+//!
+//! The same check takes over what the owner entered in Discord (`/neu`):
+//! the request files in `<folder>/keystead-discord-inbox` are opened with
+//! the bot key, added to the open vault and deleted ([`import_inbox`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
-use keystead_core::discord::{self, BOT_FILE_NAME};
+use keystead_core::discord::{self, BotRequest, BOT_FILE_NAME};
 use keystead_core::model::{now_ms, ItemType, VaultData};
 use keystead_core::UnlockedVault;
 use serde::Serialize;
@@ -186,6 +190,144 @@ pub fn refresh(core: &Core) {
     }
 }
 
+/// Request files taken over per check.
+const INBOX_BATCH: usize = 100;
+/// Ids of the requests added in this session: a file that could not be
+/// deleted afterwards is not added a second time.
+static TAKEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The last inbox error, so that a lasting one is logged once.
+static INBOX_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn inbox_error(code: Option<String>) {
+    let mut last = lock(&INBOX_ERROR);
+    if *last != code {
+        if let Some(code) = &code {
+            log(format_args!(
+                "could not take over the Discord bot's new items: {code}"
+            ));
+        }
+        *last = code;
+    }
+}
+
+/// The request files in `inbox`, oldest first. A file that is not a
+/// request of this bot key is renamed to `<name>.rejected` (it would fail
+/// every time).
+fn read_inbox(inbox: &std::path::Path, key: &str) -> Vec<(PathBuf, BotRequest)> {
+    let Ok(key) = discord::parse_key(key) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(inbox) else {
+        // No inbox yet: the bot has not written anything.
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some(discord::BOT_REQUEST_EXT))
+        .collect();
+    // `<created_at>-<id>`: the name sorts by time.
+    paths.sort();
+    let mut found = Vec::new();
+    for path in paths.into_iter().take(INBOX_BATCH) {
+        let too_large = std::fs::metadata(&path)
+            .map(|m| !m.is_file() || m.len() > discord::BOT_REQUEST_MAX_BYTES as u64)
+            .unwrap_or(false);
+        let opened = if too_large {
+            Err("corrupt:bot_request_too_large".to_owned())
+        } else {
+            match std::fs::read(&path) {
+                // Unreadable right now (NAS offline): try again later.
+                Err(_) => continue,
+                Ok(bytes) => {
+                    let bytes = Zeroizing::new(bytes);
+                    discord::open_bot_request(&key, &bytes).map_err(|e| e.code())
+                }
+            }
+        };
+        match opened {
+            Ok(request) => found.push((path, request)),
+            Err(code) => {
+                log(format_args!(
+                    "a Discord bot request was refused ({code}) and set aside"
+                ));
+                let mut aside = path.clone().into_os_string();
+                aside.push(".rejected");
+                let _ = std::fs::rename(&path, aside);
+            }
+        }
+    }
+    found
+}
+
+/// Adds what the bot collected in its inbox to the open vault and deletes
+/// those files. Called with no state lock held; the folder is read
+/// without it (a slow NAS blocks only the calling thread).
+pub fn import_inbox(core: &Core) {
+    let (vault_id, key, folder) = {
+        let st = core.state();
+        let Some(vault) = st.vault.as_ref() else {
+            return;
+        };
+        let Some(bot) = vault.discord_bot() else {
+            return;
+        };
+        if bot.folder.trim().is_empty() {
+            return;
+        }
+        (
+            vault.id().to_owned(),
+            Zeroizing::new(bot.key.clone()),
+            PathBuf::from(bot.folder.trim()),
+        )
+    };
+    let found = read_inbox(&folder.join(discord::BOT_INBOX_DIR), &key);
+    if found.is_empty() {
+        return;
+    }
+    let mut fresh = Vec::new();
+    {
+        let taken = lock(&TAKEN);
+        for (path, request) in &found {
+            if taken.contains(&request.id) {
+                // Added earlier, the file survived: only delete it.
+                let _ = std::fs::remove_file(path);
+            } else {
+                fresh.push(request.clone());
+            }
+        }
+    }
+    if fresh.is_empty() {
+        return;
+    }
+    // Only into the vault the requests were read for, with that key.
+    let added = core.mutate(|vault| {
+        let same = vault.id() == vault_id
+            && vault
+                .discord_bot()
+                .is_some_and(|b| b.key == *key && std::path::Path::new(b.folder.trim()) == folder);
+        if !same {
+            return Ok(None);
+        }
+        vault.add_discord_items(&fresh).map(Some)
+    });
+    match added {
+        Ok(Some(count)) => {
+            inbox_error(None);
+            lock(&TAKEN).extend(fresh.iter().map(|r| r.id.clone()));
+            for (path, _) in &found {
+                let _ = std::fs::remove_file(path);
+            }
+            log(format_args!(
+                "{count} new item(s) from the Discord bot added"
+            ));
+            core.emit_changed();
+        }
+        Ok(None) => {}
+        Err(e) => inbox_error(Some(e.code())),
+    }
+}
+
 /// Starts the periodic check (ends when the core is gone).
 pub fn spawn_checker(core: &Arc<Core>) {
     let weak: Weak<Core> = Arc::downgrade(core);
@@ -196,6 +338,7 @@ pub fn spawn_checker(core: &Arc<Core>) {
             let Some(core) = weak.upgrade() else {
                 return;
             };
+            import_inbox(&core);
             refresh(&core);
         });
     if let Err(e) = spawned {
@@ -412,5 +555,40 @@ mod tests {
             ..data
         };
         assert_eq!(item_count(&all), 2);
+    }
+
+    #[test]
+    fn inbox_takes_requests_and_sets_others_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = dir.path().join(discord::BOT_INBOX_DIR);
+        let key_text = discord::new_key().unwrap();
+        let key = discord::parse_key(&key_text).unwrap();
+        assert!(read_inbox(&inbox, &key_text).is_empty());
+
+        let item = |name: &str| discord::BotItem {
+            name: name.into(),
+            ..Default::default()
+        };
+        let second = discord::new_request(item("zwei"), 2000);
+        let first = discord::new_request(item("eins"), 1000);
+        discord::write_bot_request(&inbox, &key, &second).unwrap();
+        discord::write_bot_request(&inbox, &key, &first).unwrap();
+        let other = discord::parse_key(&discord::new_key().unwrap()).unwrap();
+        let foreign =
+            discord::write_bot_request(&inbox, &other, &discord::new_request(item("x"), 3000))
+                .unwrap();
+        std::fs::write(inbox.join("notiz.txt"), b"hallo").unwrap();
+
+        let found = read_inbox(&inbox, &key_text);
+        let names: Vec<_> = found.iter().map(|(_, r)| r.item.name.as_str()).collect();
+        assert_eq!(names, ["eins", "zwei"]);
+        assert!(!foreign.exists());
+        assert!(inbox.join("notiz.txt").exists());
+        let rejected = std::fs::read_dir(&inbox)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".rejected"))
+            .count();
+        assert_eq!(rejected, 1);
     }
 }

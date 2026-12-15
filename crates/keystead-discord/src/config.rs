@@ -18,6 +18,8 @@ pub struct Config {
     pub token: String,
     pub key: SecretKey,
     pub bot_file: PathBuf,
+    /// Folder `/neu` writes new items into (the desktop app reads it).
+    pub inbox: PathBuf,
     pub owner_ids: Vec<u64>,
     pub guild_id: Option<u64>,
     pub share_ttl_hours: u32,
@@ -28,6 +30,7 @@ impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
             .field("bot_file", &self.bot_file)
+            .field("inbox", &self.inbox)
             .field("owner_ids", &self.owner_ids)
             .field("guild_id", &self.guild_id)
             .field("share_ttl_hours", &self.share_ttl_hours)
@@ -92,6 +95,16 @@ impl Config {
             .map(|p| PathBuf::from(p.trim()))
             .unwrap_or_else(|| PathBuf::from(DEFAULT_BOT_FILE));
 
+        // The desktop app looks next to the bot file.
+        let inbox = non_empty("KEYSTEAD_BOT_INBOX")
+            .map(|p| PathBuf::from(p.trim()))
+            .unwrap_or_else(|| {
+                bot_file
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new(""))
+                    .join(discord::BOT_INBOX_DIR)
+            });
+
         let owners_raw = non_empty("KEYSTEAD_OWNER_IDS").ok_or_else(|| {
             err(
                 "KEYSTEAD_OWNER_IDS fehlt (kommagetrennte Discord-Benutzer-IDs)",
@@ -153,6 +166,7 @@ impl Config {
             token,
             key,
             bot_file,
+            inbox,
             owner_ids,
             guild_id,
             share_ttl_hours,
@@ -192,6 +206,7 @@ mod tests {
         .unwrap();
         assert_eq!(c.token, "tok");
         assert_eq!(c.bot_file, PathBuf::from(DEFAULT_BOT_FILE));
+        assert_eq!(c.inbox, PathBuf::from("/data").join(discord::BOT_INBOX_DIR));
         assert_eq!(c.owner_ids, [123, 456]);
         assert_eq!(c.guild_id, None);
         assert_eq!(c.share_ttl_hours, 24);
@@ -213,6 +228,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(c.bot_file, PathBuf::from("/x/y.ksbot"));
+        assert_eq!(c.inbox, PathBuf::from("/x").join(discord::BOT_INBOX_DIR));
         assert_eq!(c.guild_id, Some(999));
         assert_eq!(c.share_ttl_hours, 48);
     }

@@ -22,12 +22,38 @@ Alle Antworten sind auf Deutsch. Nur die Discord-Konten in
 | `/suche begriff:<text>` | Sucht in Name, Benutzername, Webseiten, Ordner, Tags und SSO-Angaben (beste Treffer zuerst, höchstens 25) und zeigt eine Auswahlliste. Ein Treffer öffnet die Eintragskarte. |
 | `/zeige eintrag:<…>` | Zeigt die Eintragskarte. Das Feld schlägt beim Tippen passende Einträge vor. |
 | `/teilen eintrag:<…> empfaenger:<@user> art:<Im Server\|Per DM> [stunden:<1–720>]` | Teilt einen Eintrag (siehe unten). |
-| `/status` | Tresorname, Anzahl Einträge, wann die Datei geschrieben wurde, aktive Freigaben. |
+| `/neu [typ:<Login\|Notiz>] [ordner] [tags] [favorit] [totp] [sso_anbieter] [sso_konto] [felder] [geheime_felder]` | Legt einen neuen Eintrag an (siehe unten). |
+| `/status` | Tresorname, Anzahl Einträge, wann die Datei geschrieben wurde, aktive Freigaben, neu angelegte Einträge, die noch auf Keystead warten. |
 
 Alle Antworten an dich sind **ephemer** (nur für dich sichtbar). Auf der
-Eintragskarte sind Passwort, Einmalcode (TOTP, mit Restsekunden) und Notizen
-als Spoiler verdeckt – zum Anzeigen antippen. Der Button „Teilen“ auf der
-Karte erklärt den `/teilen`-Befehl.
+Eintragskarte sind Passwort, Einmalcode (TOTP, mit Restsekunden), Notizen
+und verdeckte eigene Felder als Spoiler verdeckt – zum Anzeigen antippen.
+Der Button „Teilen“ auf der Karte erklärt den `/teilen`-Befehl.
+
+### Neue Einträge anlegen (`/neu`)
+
+`/neu` öffnet ein Formular: Name, Benutzername, Passwort, Webseite(n) und
+Notizen (bei `typ: Notiz` nur Name und Notiz). Alles Weitere gibst du schon
+im Befehl an – jede Angabe ist freiwillig:
+
+| Option | Bedeutung |
+| --- | --- |
+| `typ` | Login (Standard) oder Notiz. |
+| `ordner` | Ordner; gibt es ihn noch nicht, wird er angelegt. |
+| `tags` | Tags, mit Komma getrennt. |
+| `favorit` | Als Favorit markieren. |
+| `totp` | Schlüssel für Einmalcodes oder `otpauth://`-Link. |
+| `sso_anbieter`, `sso_konto` | Anmeldung über Microsoft, Google … und das Konto dafür. |
+| `felder` | Eigene Felder: `Name=Wert; Name2=Wert2`. |
+| `geheime_felder` | Wie `felder`, aber verdeckt wie ein Passwort. |
+
+Der Bot kennt deinen Tresor nicht und kann ihn nicht ändern. Er legt den
+neuen Eintrag verschlüsselt (mit dem Bot-Schlüssel) im Unterordner
+`keystead-discord-inbox` neben der Bot-Datei ab. **Keystead am PC übernimmt
+ihn**, sobald der Tresor dort geöffnet und entsperrt ist (innerhalb von
+etwa 30 Sekunden), gibt ihn für den Bot frei und löscht die Datei. Bis
+dahin wartet der Eintrag; `/status` zeigt, wie viele warten. Der Bot kann
+nur hinzufügen – nichts ändern oder löschen.
 
 ### Teilen
 
@@ -97,8 +123,9 @@ docker build -f crates/keystead-discord/Dockerfile -t keystead-discord .
 ```
 
 `docker-compose.example.yml` als `docker-compose.yml` kopieren, den Pfad des
-NAS-Ordners bei `volumes` anpassen (er wird **nur lesend** nach `/data`
-eingehängt) und die Geheimnisse in eine `.env` daneben schreiben:
+NAS-Ordners bei `volumes` anpassen (er wird nach `/data` eingehängt; der
+Bot schreibt dort nur in den Unterordner `keystead-discord-inbox`, für
+`/neu`) und die Geheimnisse in eine `.env` daneben schreiben:
 
 ```env
 DISCORD_TOKEN=…
@@ -125,6 +152,7 @@ Ordner gehört, oder dem Ordner Leserechte für alle geben.
 | `KEYSTEAD_BOT_KEY` | ja | Bot-Schlüssel aus Keystead. Wird nie geloggt. |
 | `KEYSTEAD_OWNER_IDS` | ja | Kommagetrennte Discord-Benutzer-IDs, die den Bot benutzen dürfen. |
 | `KEYSTEAD_BOT_FILE` | nein | Pfad der Bot-Datei, Standard `/data/keystead-discord.ksbot`. |
+| `KEYSTEAD_BOT_INBOX` | nein | Ordner für neue Einträge (`/neu`), Standard `keystead-discord-inbox` neben der Bot-Datei – dort sucht Keystead. |
 | `KEYSTEAD_GUILD_ID` | nein | Server-ID: Befehle nur dort und sofort anmelden. Leer = global. |
 | `KEYSTEAD_SHARE_TTL_HOURS` | nein | Standard-Gültigkeit einer „Im Server“-Freigabe in Stunden (1–720, Standard 24). |
 | `RUST_LOG` | nein | Log-Stufe, Standard `info,serenity=warn`. |

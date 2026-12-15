@@ -27,7 +27,8 @@ RUN apt-get update \
 COPY --from=builder /usr/local/bin/keystead-discord /usr/local/bin/keystead-discord
 ENV KEYSTEAD_BOT_FILE=/data/keystead-discord.ksbot \
     RUST_LOG=info,serenity=warn
-# The folder the desktop app writes the bot file into; mount it read-only.
+# The folder the desktop app writes the bot file into. The bot writes only
+# into its subfolder keystead-discord-inbox (/neu).
 VOLUME ["/data"]
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/keystead-discord"]

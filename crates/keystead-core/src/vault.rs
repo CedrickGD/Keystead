@@ -857,6 +857,27 @@ impl UnlockedVault {
         self.mutate(move |data| Ok(add_imported(data, items, folders, now)))
     }
 
+    /// Adds the items the owner entered through the Discord bot
+    /// ([`crate::discord::BotRequest`]) in one save: marked "für Discord",
+    /// a named folder merged with an existing one of that name (or
+    /// created). Nothing is refused for its content (names and tags are
+    /// shortened like on an import). Returns the number of added items.
+    /// No bot → `invalid_input:bot_off`.
+    pub fn add_discord_items(&mut self, requests: &[crate::discord::BotRequest]) -> Result<usize> {
+        if self.data.discord_bot.is_none() {
+            return Err(Error::invalid("bot_off"));
+        }
+        let mut items = Vec::with_capacity(requests.len());
+        let mut folders = Vec::new();
+        for request in requests {
+            let (mut item, folder) = crate::discord::request_item(request);
+            normalize_sso(&mut item);
+            items.push(item);
+            folders.extend(folder);
+        }
+        self.import_items(items, folders)
+    }
+
     /// Applies an import plan from [`import::plan_import`] in one save (one
     /// revision; nothing is written if nothing changes).
     ///

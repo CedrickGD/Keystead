@@ -15,6 +15,12 @@ const PASSWORD_MAX: usize = 1024;
 const SSO_MAX: usize = 300;
 const URLS_MAX: usize = 1024;
 pub const NOTES_MAX: usize = 2800;
+/// Notes of a login (a field, not the description).
+const LOGIN_NOTES_MAX: usize = 700;
+const FIELD_NAME_MAX: usize = 64;
+const FIELD_VALUE_MAX: usize = 200;
+/// Custom fields shown on a card; the rest is counted.
+const FIELDS_SHOWN: usize = 5;
 /// Labels of select options and autocomplete choices.
 pub const LABEL_MAX: usize = 100;
 
@@ -30,6 +36,9 @@ pub const NOT_FOUND: &str = "Kein passender Eintrag gefunden.";
 pub const SERVER_ONLY: &str = "„Im Server“ geht nur in einem Server-Kanal. Nimm „Per DM“.";
 pub const NO_BOTS: &str = "An Bots kann nichts geteilt werden.";
 pub const DM_FAILED: &str = "Die DM konnte nicht zugestellt werden (der Empfänger erlaubt vermutlich keine DMs von Server-Mitgliedern). Teile den Eintrag stattdessen „Im Server“.";
+pub const NEW_NO_NAME: &str = "Ohne Namen kann nichts angelegt werden.";
+pub const NEW_FAILED: &str = "Der Eintrag konnte nicht abgelegt werden (der Eingangsordner des Bots ist nicht beschreibbar). Es wurde nichts gespeichert.";
+pub const NEW_OPTIONS_LOST: &str = "Hinweis: Der Bot wurde zwischendurch neu gestartet – die Zusatzangaben aus dem Befehl (Ordner, Tags, TOTP, Felder …) fehlen und müssen in Keystead nachgetragen werden.";
 pub const ERROR: &str = "Da ist etwas schiefgegangen. Bitte versuche es noch einmal.";
 
 /// Length in UTF-16 units.
@@ -282,6 +291,35 @@ pub fn item_card(item: &BotItem, totp: &TotpView, target: CardFor) -> Card {
         };
         fields.push(field(name, urls_text(&item.uris, URLS_MAX), false));
     }
+    if item.kind == BotItemKind::Login && !item.notes.trim().is_empty() {
+        fields.push(field(
+            "Notizen",
+            spoiler(item.notes.trim(), LOGIN_NOTES_MAX),
+            false,
+        ));
+    }
+    for f in item.fields.iter().take(FIELDS_SHOWN) {
+        let name = if f.name.trim().is_empty() {
+            "Feld".to_owned()
+        } else {
+            truncate(f.name.trim(), FIELD_NAME_MAX)
+        };
+        let value = if f.value.is_empty() {
+            "*(leer)*".to_owned()
+        } else if f.hidden {
+            spoiler(&f.value, FIELD_VALUE_MAX)
+        } else {
+            escape_max(&f.value, FIELD_VALUE_MAX)
+        };
+        fields.push(field(&name, value, false));
+    }
+    if item.fields.len() > FIELDS_SHOWN {
+        fields.push(field(
+            "Weitere Felder",
+            format!("{} weitere in Keystead", item.fields.len() - FIELDS_SHOWN),
+            false,
+        ));
+    }
     let description = (item.kind == BotItemKind::Note && !item.notes.trim().is_empty())
         .then(|| spoiler(&item.notes, NOTES_MAX));
     let title = if item.name.trim().is_empty() {
@@ -352,8 +390,8 @@ pub fn discord_time(unix_ms: i64, style: char) -> String {
 }
 
 /// The `/status` answer.
-pub fn status_text(file: Option<&BotFile>, active_shares: usize) -> String {
-    match file {
+pub fn status_text(file: Option<&BotFile>, active_shares: usize, waiting: usize) -> String {
+    let mut text = match file {
         None => format!("{NO_FILE}\nAktive Freigaben: {active_shares}"),
         Some(f) => format!(
             "**Tresor:** {}\n**Einträge für Discord:** {}\n**Datei geschrieben:** {} ({})\n**Aktive Freigaben:** {}",
@@ -363,7 +401,21 @@ pub fn status_text(file: Option<&BotFile>, active_shares: usize) -> String {
             discord_time(f.exported_at, 'R'),
             active_shares,
         ),
+    };
+    if waiting > 0 {
+        text.push_str(&format!(
+            "\n**Neu angelegt, wartet auf Keystead am PC:** {waiting}"
+        ));
     }
+    text
+}
+
+/// The answer after `/neu` took an item.
+pub fn new_item_saved(name: &str) -> String {
+    format!(
+        "„{}“ ist abgelegt. Der Eintrag erscheint in Keystead, sobald die App am PC geöffnet und entsperrt ist – kurz danach findest du ihn auch hier.",
+        escape_max(name.trim(), LABEL_MAX)
+    )
 }
 
 /// The text above the result list of `/suche`.
@@ -549,7 +601,48 @@ mod tests {
             period: 30,
             remaining: 1,
         });
-        assert!(item_card(&big, &totp, CardFor::Owner).text_len() <= 6000);
+        big.notes = "|".repeat(10_000);
+        big.fields = (0..12)
+            .map(|n| keystead_core::discord::BotField {
+                name: "F".repeat(300),
+                value: "|".repeat(3000),
+                hidden: n % 2 == 0,
+            })
+            .collect();
+        let card = item_card(&big, &totp, CardFor::Owner);
+        assert!(card.text_len() <= 6000, "{}", card.text_len());
+        assert!(card.fields.iter().all(|f| utf16_len(&f.value) <= 1024));
+        assert!(card.fields.len() <= 25);
+        let notes = card.fields.iter().find(|f| f.name == "Notizen").unwrap();
+        assert!(notes.value.starts_with("||") && notes.value.ends_with("||"));
+        assert_eq!(card.fields.last().unwrap().value, "7 weitere in Keystead");
+    }
+
+    #[test]
+    fn custom_fields_are_shown_hidden_ones_as_spoilers() {
+        let mut item = login();
+        item.fields = vec![
+            keystead_core::discord::BotField {
+                name: "Kundennummer".into(),
+                value: "12_34".into(),
+                hidden: false,
+            },
+            keystead_core::discord::BotField {
+                name: "PIN".into(),
+                value: "4711".into(),
+                hidden: true,
+            },
+        ];
+        let card = item_card(&item, &TotpView::None, CardFor::Recipient);
+        let value = |name: &str| {
+            card.fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.value.clone())
+        };
+        assert_eq!(value("Kundennummer").unwrap(), escape("12_34"));
+        assert_eq!(value("PIN").unwrap(), "||4711||");
+        assert!(value("Weitere Felder").is_none());
     }
 
     #[test]
@@ -585,11 +678,13 @@ mod tests {
             exported_at: 5000,
             items: vec![login()],
         };
-        let s = status_text(Some(&file), 3);
+        let s = status_text(Some(&file), 3, 0);
+        assert!(!s.contains("wartet"));
+        assert!(status_text(Some(&file), 3, 2).contains("wartet auf Keystead am PC:** 2"));
         assert!(
             s.contains("Privat") && s.contains("<t:5:f>") && s.contains("**Aktive Freigaben:** 3")
         );
-        assert!(status_text(None, 0).contains("Bot-Datei"));
+        assert!(status_text(None, 0, 0).contains("Bot-Datei"));
         assert!(!s.contains("a|b"));
     }
 

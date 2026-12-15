@@ -23,9 +23,11 @@ services:
       KEYSTEAD_SHARE_TTL_HOURS: ${KEYSTEAD_SHARE_TTL_HOURS:-24}
       KEYSTEAD_BOT_FILE: /data/keystead-discord.ksbot
     volumes:
-      # The NAS folder Keystead writes keystead-discord.ksbot into – read-only.
-      - /volume1/keystead-bot:/data:ro
-    # If the container cannot read the file (permission denied), run it as
+      # The NAS folder Keystead writes keystead-discord.ksbot into. The bot
+      # writes only into its subfolder keystead-discord-inbox (/neu).
+      - /volume1/keystead-bot:/data
+    # If the container cannot read the file or write the inbox (permission
+    # denied), run it as
     # the NAS user that owns the folder, e.g.:
     # user: "1026:100"
     read_only: true

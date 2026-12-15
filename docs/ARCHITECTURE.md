@@ -2591,7 +2591,7 @@ pub fn prune(data: &mut VaultData) -> Vec<String> /* ids of the removed entries 
 pub struct SsoData { pub provider: String, pub account: String, pub organization: String } // LoginData.sso: Option<SsoData>; not secret; save_item trims each field, cuts it to SSO_FIELD_MAX_CHARS (200) and drops an all-empty one; ItemSummary.sso = the provider (omitted when None), subtitle = sso.account for a login without username
 // VaultItem.discord: bool – "für Discord": the bot may see the item; VaultItem::normalize clears it for cards and identities
 pub struct DiscordBotConfig { pub key: String /* base64 32 bytes */, pub folder: String, pub share_all: bool /* every login and note, not only the marked ones */ } // VaultData.discord_bot: Option<…>; Debug prints the key's length only; never exported
-// UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); set_discord_bot_share_all(bool); disable_discord_bot()
+// UnlockedVault: discord_bot() -> Option<&DiscordBotConfig>; enable_discord_bot() -> Result<String /* key */>; renew_discord_bot_key() -> Result<String>; set_discord_bot_folder(&str); set_discord_bot_share_all(bool); disable_discord_bot(); add_discord_items(&[discord::BotRequest]) -> Result<usize> /* what the owner entered through the bot; like import_items, marked `discord` */
 // discord (see "Discord bot")
 pub const BOT_FILE_NAME: &str = "keystead-discord.ksbot"; pub const BOT_FILE_MAGIC: &[u8; 8] = b"KSBOT\x001\n"; pub const BOT_FILE_VERSION: u32 = 1;
 pub struct BotFile { pub version: u32, pub vault_name: String, pub exported_at: i64, pub items: Vec<BotItem> } // camelCase
@@ -4865,7 +4865,28 @@ its key or the master password:
   (ephemeral replies: search, show, TOTP), and shares a login with another
   user on the owner's command – in the server through a button only the
   recipient can use (expiring), or as a DM. Discord is not end-to-end
-  encrypted: what the bot shows passes through Discord.
+  encrypted: what the bot shows passes through Discord. The card shows a
+  login's notes and up to five custom fields (`BotItem.fields`, hidden ones
+  as spoilers).
+* **New items from Discord (`/neu`):** the bot can add, never change or
+  delete. The command's options (type, folder, tags, favourite, TOTP, SSO,
+  custom fields "Name=Wert; …", hidden ones) plus a form (name, user name,
+  password, websites, notes) become a `BotRequest { version, id,
+  created_at, item: BotItem }`, written as
+  `<folder>/keystead-discord-inbox/<created_at>-<id>.ksadd`
+  (`BOT_REQUEST_MAGIC` ‖ nonce ‖ XChaCha20-Poly1305(JSON), AAD = the magic,
+  the bot key; at most 256 KiB; `KEYSTEAD_BOT_INBOX` overrides the folder).
+  So the bot needs write access to that folder only. The desktop's 30 s
+  check (`discord_bot::import_inbox`, folder read without the state lock)
+  opens the files with the open vault's bot key, adds them in one save
+  (`UnlockedVault::add_discord_items`: fresh ids, `discord = true`, a named
+  folder merged by name or created, lossy normalisation like an import),
+  deletes the files and emits `vault://changed`; the bot file follows with
+  the new revision. A file that is not a request of that key is renamed to
+  `*.rejected`; the ids added in a session are remembered, so a file that
+  could not be deleted is not added twice. Nothing happens while the vault
+  is locked – the requests wait (`/status` counts them). Whoever can write
+  into the folder *and* has the bot key can add items; that is the bot.
 
 ## UI/UX principles (desktop + extension)
 
