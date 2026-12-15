@@ -118,6 +118,7 @@ function CustomFields({ item }: { item: ItemListEntry }) {
             label={field.name || t("item.unnamedField")}
             copyLabel={field.name || t("item.value")}
             mono
+            multiline
           />
         ) : (
           <FieldRow
@@ -290,7 +291,15 @@ function Attachments({
 
 function Notes({ item }: { item: ItemListEntry }) {
   const { t } = useT();
-  if (!item.notes.trim()) return null;
+  if (!item.hasNotes) return null;
+  // A secure note's text stays in the backend until the eye toggle reveals it.
+  if (item.type === "note") {
+    return (
+      <Section title={t("field.notes")}>
+        <SecretFieldRow itemId={item.id} field="notes" revision={item.updatedAt} label={t("item.secureNote")} copyLabel={t("field.notes")} multiline />
+      </Section>
+    );
+  }
   return (
     <Section title={t("field.notes")}>
       {/* Notes of any item type often hold backup codes or security answers: copy as a secret. */}

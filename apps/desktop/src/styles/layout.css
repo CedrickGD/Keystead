@@ -1252,6 +1252,30 @@
   align-items: center;
 }
 
+/* A hidden field's value: a masked, multi-line textarea (backup codes). */
+.hidden-value {
+  align-self: start;
+}
+
+.hidden-value > textarea.input,
+:root[data-layout="phone"] .hidden-value > textarea.input {
+  height: auto;
+  min-height: 36px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  line-height: 20px;
+  resize: none;
+}
+
+.hidden-value > textarea.input.masked {
+  -webkit-text-security: disc;
+}
+
+.hidden-value > .input-actions {
+  top: 2px;
+  transform: none;
+}
+
 .custom-bool {
   display: flex;
   align-items: center;

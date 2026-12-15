@@ -118,6 +118,8 @@ export interface SecretFieldRowProps {
   password?: boolean;
   /** Monospace when revealed. */
   mono?: boolean;
+  /** Keeps line breaks when revealed (secure notes, backup codes). */
+  multiline?: boolean;
   /** Renders the revealed value (e.g. grouped card digits). */
   format?: (value: string) => ReactNode;
 }
@@ -127,7 +129,7 @@ export interface SecretFieldRowProps {
  * (`reveal_secret`, hidden again after 30 s, see `useRevealedSecret`); the
  * copy button copies in the backend (`copy_secret_field`).
  */
-export function SecretFieldRow({ itemId, field, revision, label, copyLabel, password, mono, format }: SecretFieldRowProps) {
+export function SecretFieldRow({ itemId, field, revision, label, copyLabel, password, mono, multiline, format }: SecretFieldRowProps) {
   const { t } = useT();
   const secret = useRevealedSecret(itemId, field, revision);
   const shown = secret.value !== null;
@@ -144,6 +146,7 @@ export function SecretFieldRow({ itemId, field, revision, label, copyLabel, pass
       label={label}
       value={content}
       mono={mono && shown}
+      multiline={multiline && shown}
       actions={
         <>
           <button

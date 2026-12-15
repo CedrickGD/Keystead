@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Folder as FolderIcon, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Folder as FolderIcon, KeyRound, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
 import type { CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
 import { SSO_PROVIDERS } from "../../lib/types";
 import { api } from "../../lib/api";
-import { CARD_BRANDS, detectCardBrand, hostOf } from "../../lib/utils";
+import { CARD_BRANDS, classNames, detectCardBrand, hostOf } from "../../lib/utils";
 import { useT } from "../../i18n";
 import { usePwnedErrorText } from "../../state/breaches";
 import { Avatar } from "../../components/Avatar";
@@ -446,8 +446,57 @@ function IdentityFields({ identity, onChange }: { identity: IdentityData; onChan
 // Custom fields
 // ---------------------------------------------------------------------------
 
-function CustomFieldsEditor({ fields, onChange }: { fields: CustomField[]; onChange: (fields: CustomField[]) => void }) {
+/**
+ * The value of a hidden field: masked like a password until the eye toggle,
+ * but multi-line, so a list of backup codes keeps its line breaks.
+ */
+function HiddenValueInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const { t } = useT();
+  const [visible, setVisible] = useState(false);
+  const rows = Math.min(12, Math.max(1, value.split("\n").length));
+  return (
+    <div className="input-wrap hidden-value" style={{ ["--actions" as string]: 1 }}>
+      <textarea
+        className={classNames("input", visible ? "mono" : "masked")}
+        value={value}
+        rows={rows}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={t("item.value")}
+        placeholder={t("item.value")}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      <div className="input-actions">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? t("common.hide") : t("common.show")}
+          title={visible ? t("common.hide") : t("common.show")}
+          aria-pressed={visible}
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CustomFieldsEditor({
+  fields,
+  onChange,
+  backupCodes,
+}: {
+  fields: CustomField[];
+  onChange: (fields: CustomField[]) => void;
+  /** Offer "Backup codes" (a hidden multi-line field) – for logins. */
+  backupCodes?: boolean;
+}) {
+  const { t } = useT();
+  const backupCodesName = t("item.backupCodes");
+  const hasBackupCodes = fields.some((f) => f.name.trim().toLowerCase() === backupCodesName.toLowerCase());
   const kinds: { value: FieldKind; label: string }[] = [
     { value: "text", label: t("fieldKind.text") },
     { value: "hidden", label: t("fieldKind.hidden") },
@@ -477,7 +526,7 @@ function CustomFieldsEditor({ fields, onChange }: { fields: CustomField[]; onCha
               <span className="muted">{field.value === "true" ? t("common.yes") : t("common.no")}</span>
             </div>
           ) : field.kind === "hidden" ? (
-            <PasswordInput value={field.value} onChange={(value) => update(idx, { value })} aria-label={t("item.value")} placeholder={t("item.value")} />
+            <HiddenValueInput value={field.value} onChange={(value) => update(idx, { value })} />
           ) : (
             <input
               className="input"
@@ -518,6 +567,16 @@ function CustomFieldsEditor({ fields, onChange }: { fields: CustomField[]; onCha
           <Plus />
           {t("item.addField")}
         </button>
+        {backupCodes && !hasBackupCodes && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm add-btn"
+            onClick={() => onChange([...fields, { name: backupCodesName, value: "", kind: "hidden" }])}
+          >
+            <KeyRound />
+            {t("item.addBackupCodes")}
+          </button>
+        )}
       </div>
     </EditSection>
   );
@@ -807,7 +866,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
             <div className="field-hint">{t("discord.shareHint")}</div>
           </EditSection>
         )}
-        <CustomFieldsEditor fields={draft.fields} onChange={(fields) => set({ fields })} />
+        <CustomFieldsEditor fields={draft.fields} onChange={(fields) => set({ fields })} backupCodes={draft.type === "login"} />
       </div>
 
       <footer className="detail-footer">

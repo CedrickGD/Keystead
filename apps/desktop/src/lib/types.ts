@@ -167,7 +167,10 @@ export interface ItemListEntry {
   folderId: string | null;
   favorite: boolean;
   discord?: boolean;
+  /** "" for a secure note (type "note"): its text is a secret (`reveal_secret` "notes"); other types keep their notes. */
   notes: string;
+  /** The item has notes (not blank) – also a secure note. */
+  hasNotes: boolean;
   /** Not secret: as stored. */
   tags: string[];
   login: LoginListData | null;
@@ -185,7 +188,8 @@ export interface ItemListEntry {
 
 /**
  * One secret of an item (`reveal_secret`, `copy_secret_field`): "totp" is the
- * stored key, "totpCode" the current code; `custom` / `history` index
+ * stored key, "totpCode" the current code, "notes" the item's notes (the
+ * text of a secure note); `custom` / `history` index
  * `fields` / `passwordHistory`.
  */
 export type SecretField =
@@ -194,6 +198,7 @@ export type SecretField =
   | "totpCode"
   | "cardNumber"
   | "cardCode"
+  | "notes"
   | { custom: number }
   | { history: number };
 

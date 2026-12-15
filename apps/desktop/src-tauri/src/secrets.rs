@@ -2,8 +2,9 @@
 //! in docs/ARCHITECTURE.md).
 //!
 //! `list_items` and `save_item` answer redacted [`ItemListEntry`]s: no
-//! password, TOTP key, card number/code, hidden custom field value or old
-//! password – only flags saying whether there is one. A secret leaves the
+//! password, TOTP key, card number/code, hidden custom field value, old
+//! password or text of a secure note – only flags saying whether there is
+//! one. A secret leaves the
 //! backend only when the user asks for it: `reveal_secret` (one value, for
 //! an eye toggle) and `get_item_for_edit` (the full item, for the editor).
 //! `copy_secret_field` copies a secret without sending it to the webview,
@@ -54,7 +55,11 @@ pub struct ItemListEntry {
     pub favorite: bool,
     /// Marked "für Discord" (the vault's bot may see it).
     pub discord: bool,
+    /// `""` for a secure note (`ItemType::Note`): its text is a secret
+    /// (`SecretField::Notes`); the notes of other item types stay.
     pub notes: String,
+    /// The item has notes (not blank) – also for a secure note.
+    pub has_notes: bool,
     pub tags: Vec<String>,
     pub login: Option<LoginListData>,
     pub card: Option<CardListData>,
@@ -172,7 +177,12 @@ impl ItemListEntry {
             folder_id: item.folder_id.clone(),
             favorite: item.favorite,
             discord: item.discord,
-            notes: item.notes.clone(),
+            notes: if item.item_type == ItemType::Note {
+                String::new()
+            } else {
+                item.notes.clone()
+            },
+            has_notes: !item.notes.trim().is_empty(),
             tags: item.tags.clone(),
             login: item.login.as_ref().map(|l| LoginListData {
                 username: l.username.clone(),
@@ -316,8 +326,9 @@ pub fn item_entry(vault: &UnlockedVault, item_id: &str) -> keystead_core::Result
 
 /// Which secret of an item `reveal_secret` / `copy_secret_field` mean. JSON:
 /// `"password"`, `"totp"` (the stored key), `"totpCode"` (the current code),
-/// `"cardNumber"`, `"cardCode"`, `{ "custom": i }` (`fields[i]`),
-/// `{ "history": i }` (`passwordHistory[i]`, newest first).
+/// `"cardNumber"`, `"cardCode"`, `"notes"` (the item's notes, the text of
+/// a secure note), `{ "custom": i }` (`fields[i]`), `{ "history": i }`
+/// (`passwordHistory[i]`, newest first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SecretField {
@@ -326,6 +337,7 @@ pub enum SecretField {
     TotpCode,
     CardNumber,
     CardCode,
+    Notes,
     Custom(usize),
     History(usize),
 }
@@ -360,6 +372,7 @@ fn secret_of(item: &VaultItem, field: SecretField) -> AppResult<Zeroizing<String
         }
         SecretField::CardNumber => item.card.as_ref().map(|c| c.number.as_str()),
         SecretField::CardCode => item.card.as_ref().map(|c| c.code.as_str()),
+        SecretField::Notes => Some(item.notes.as_str()),
         SecretField::Custom(i) => item.fields.get(i).map(|f| f.value.as_str()),
         SecretField::History(i) => item.password_history.get(i).map(|h| h.password.as_str()),
     };
@@ -559,6 +572,7 @@ mod tests {
         "trash-pass-77",
         "note-card-code",
         "12345",
+        "secure note text",
     ];
 
     struct Ids {
@@ -657,7 +671,7 @@ mod tests {
         let identity = save(c, identity);
 
         let mut note = VaultItem::new(ItemType::Note, "Note");
-        note.notes = "note text".into();
+        note.notes = "secure note text".into();
         let note = save(c, note);
 
         let mut trashed = VaultItem::new(ItemType::Login, "Old");
@@ -706,7 +720,6 @@ mod tests {
             "C-100",
             "Alice Doe",
             "alice@example.com",
-            "note text",
             "Kontoauszug.pdf",
         ] {
             assert!(json.contains(kept), "{kept} missing in {json}");
@@ -745,6 +758,7 @@ mod tests {
                 "favorite",
                 "fields",
                 "folderId",
+                "hasNotes",
                 "id",
                 "identity",
                 "login",
@@ -805,6 +819,11 @@ mod tests {
         assert!(trashed.login.as_ref().unwrap().has_password);
         let note = entry(&entries, &ids.note);
         assert!(note.login.is_none() && note.card.is_none() && note.identity.is_none());
+        // A secure note's text is redacted; a login's notes stay.
+        assert_eq!(note.notes, "");
+        assert!(note.has_notes);
+        assert!(entry(&entries, &ids.login).has_notes);
+        assert!(!entry(&entries, &ids.card).has_notes);
         assert!(entry(&entries, &ids.identity).identity.is_some());
         let empty = VaultItem::new(ItemType::Login, "Empty");
         let empty = c.read(|v| ItemListEntry::of(v, &empty)).unwrap();
@@ -873,6 +892,7 @@ mod tests {
         assert_eq!(p("totpCode".into()).unwrap(), SecretField::TotpCode);
         assert_eq!(p("cardNumber".into()).unwrap(), SecretField::CardNumber);
         assert_eq!(p("cardCode".into()).unwrap(), SecretField::CardCode);
+        assert_eq!(p("notes".into()).unwrap(), SecretField::Notes);
         assert_eq!(
             p(serde_json::json!({ "custom": 2 })).unwrap(),
             SecretField::Custom(2)
@@ -927,6 +947,11 @@ mod tests {
             "4111 2222 3333 4444"
         );
         assert_eq!(r(&ids.card, SecretField::CardCode).unwrap(), "9876");
+        assert_eq!(
+            r(&ids.note, SecretField::Notes).unwrap(),
+            "secure note text"
+        );
+        assert_eq!(r(&ids.login, SecretField::Notes).unwrap(), "plain notes");
         // Trashed items can be looked at, too.
         assert_eq!(
             r(&ids.trashed, SecretField::Password).unwrap(),
@@ -995,6 +1020,9 @@ mod tests {
             "not_found"
         );
         assert_eq!(copied.borrow().len(), 6);
+        // A secure note's text is copied like the other secrets.
+        copy(&ids.note, SecretField::Notes).unwrap();
+        assert_eq!(copied.borrow()[6], "secure note text");
 
         // A failing clipboard is reported.
         let err = copy_secret_with(&c, page, &ids.login, SecretField::Password, |_, _| {

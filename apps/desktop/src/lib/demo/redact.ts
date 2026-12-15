@@ -21,7 +21,8 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
     folderId: item.folderId,
     favorite: item.favorite,
     discord: !!item.discord,
-    notes: item.notes,
+    notes: item.type === "note" ? "" : item.notes,
+    hasNotes: item.notes.trim() !== "",
     tags: [...item.tags],
     login: item.login
       ? {
@@ -64,7 +65,7 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
 
 /** Parses the `field` argument like serde does (`invalid_input:field` otherwise). */
 export function parseSecretField(value: unknown): SecretField | null {
-  if (value === "password" || value === "totp" || value === "totpCode" || value === "cardNumber" || value === "cardCode") {
+  if (value === "password" || value === "totp" || value === "totpCode" || value === "cardNumber" || value === "cardCode" || value === "notes") {
     return value;
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -86,6 +87,7 @@ export function storedSecret(item: VaultItem, field: Exclude<SecretField, "totpC
   if (field === "totp") return item.login?.totp ?? null;
   if (field === "cardNumber") return item.card?.number ?? null;
   if (field === "cardCode") return item.card?.code ?? null;
+  if (field === "notes") return item.notes;
   if ("custom" in field) return item.fields[field.custom]?.value ?? null;
   return item.passwordHistory[field.history]?.password ?? null;
 }

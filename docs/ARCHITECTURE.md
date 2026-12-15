@@ -3363,17 +3363,20 @@ item; copying never sends it there.
   `attachments: AttachmentListEntry[]` – `{ id, name, size, createdAt }` of
   the item's attachments, oldest first (never the blob key; not part of
   `VaultItem`, so the editor neither sees nor sends them – see
-  "Attachments"). Not
-  secret, so unchanged: name, folder, favourite, notes (notes are still
-  copied as sensitive), tags, attachment names (personal like notes, wiped
+  "Attachments"); `notes` is `""` for a secure note (type `note`) – its
+  text is a secret, revealed and copied with the `SecretField` `"notes"` –
+  and every entry has `hasNotes` (notes not blank). Not
+  secret, so unchanged: name, folder, favourite, notes of the other item
+  types (still copied as sensitive), tags, attachment names (personal like notes, wiped
   with them), username, websites, cardholder, brand, expiry,
   identity, dates. The UI's search filters these non-secret fields only
   (name, username, websites, notes, tags, card brand, identity name / e-mail);
-  searching by a password, TOTP key, card number or hidden value is not
-  supported – it never was (`UnlockedVault::search` has the same fields).
+  searching by a password, TOTP key, card number, hidden value or the text
+  of a secure note is not supported – the first four never were (`UnlockedVault::search` has the same fields).
 * **`SecretField`** (JSON, serde externally tagged): `"password"`, `"totp"`
   (the stored key), `"totpCode"` (the current code), `"cardNumber"`,
-  `"cardCode"`, `{ "custom": i }` (`fields[i]`), `{ "history": i }`
+  `"cardCode"`, `"notes"` (the item's notes – the text of a secure note),
+  `{ "custom": i }` (`fields[i]`), `{ "history": i }`
   (`passwordHistory[i]`, newest first). Anything else → `invalid_input:field`.
 * **Commands** (all take `pageVaultId`; another open vault or none →
   `locked`, like the † commands; an unknown item, or a field the item does
