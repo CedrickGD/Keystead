@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { ATTACHMENTS_PER_ITEM_MAX, type AttachmentListEntry, type Folder, type ItemListEntry } from "../../lib/types";
 import { normalizeUrl } from "../../lib/api";
-import { formatBytes, formatCardNumber, identityFullName } from "../../lib/utils";
+import { formatBytes, formatCardNumber, identityFullName, isExpired, isIsoDate } from "../../lib/utils";
 import { useT } from "../../i18n";
 import { CopyButton } from "../../components/CopyButton";
 import { Avatar } from "../../components/Avatar";
@@ -436,32 +436,32 @@ function CardBody({ item }: { item: ItemListEntry }) {
   );
 }
 
-/** "2027-01-31" → milliseconds at local midnight (null for an empty/odd value). */
-function expiryMs(expires: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expires);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
-}
-
 function ApiKeyBody({ item }: { item: ItemListEntry }) {
   const { t, formatDate } = useT();
   const api = item.apiKey;
   if (!api) return null;
   const href = api.url ? normalizeUrl(api.url) : null;
-  const expiry = expiryMs(api.expires);
-  // Expired once the day of the expiry date is over.
-  const expired = expiry !== null && expiry + 24 * 60 * 60 * 1000 <= Date.now();
+  const hasExpiry = isIsoDate(api.expires);
+  if (!api.hasKey && !api.keyId && !api.url && !hasExpiry) return null;
+  const [y = 0, m = 1, d = 1] = api.expires.split("-").map(Number);
+  // Local midnight of the date, built so that years below 100 stay as they are.
+  const date = new Date(0);
+  date.setFullYear(y, m - 1, d);
+  date.setHours(0, 0, 0, 0);
+  const shown = hasExpiry ? formatDate(date.getTime()) : "";
+  const expired = isExpired(api.expires);
   return (
     <Section title={t("item.apiKeyDetails")}>
       {api.hasKey && <SecretFieldRow itemId={item.id} field="apiKey" revision={item.updatedAt} label={t("field.apiKey")} mono />}
       {api.keyId && <FieldRow label={t("field.keyId")} value={api.keyId} mono copyLabel={t("field.keyId")} />}
       {api.url && <FieldRow label={t("field.apiUrl")} value={api.url} href={href ?? undefined} copyLabel={t("field.apiUrl")} />}
-      {expiry !== null && (
+      {hasExpiry && (
         <FieldRow
           label={t("field.apiExpires")}
-          value={formatDate(expiry)}
+          value={shown}
           display={
             <span className={expired ? "api-expired" : undefined}>
-              {formatDate(expiry)}
+              {shown}
               {expired && ` · ${t("item.apiKeyExpired")}`}
             </span>
           }

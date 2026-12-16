@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use serde_json::{json, Value};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{self, KdfParams};
 use crate::error::{Error, Result};
@@ -80,28 +80,45 @@ pub fn export_encrypted_with_params(
     file.write_atomic(path, false)
 }
 
-/// The custom fields an item is exported with: for an API key its key,
-/// key id, URL and expiry (the non-empty ones) first, then its own fields.
-fn export_fields(item: &VaultItem) -> Cow<'_, [CustomField]> {
-    let Some(api) = item.api_key.as_ref() else {
-        return Cow::Borrowed(&item.fields);
-    };
-    let mut fields: Vec<CustomField> = [
-        ("API key", &api.key, FieldKind::Hidden),
-        ("Key ID", &api.key_id, FieldKind::Text),
-        ("URL", &api.url, FieldKind::Text),
-        ("Expires", &api.expires, FieldKind::Text),
-    ]
-    .into_iter()
-    .filter(|(_, value, _)| !value.is_empty())
-    .map(|(name, value, kind)| CustomField {
-        name: name.to_owned(),
-        value: value.clone(),
-        kind,
-    })
-    .collect();
+/// Names of the custom fields an API key is exported with (in this order);
+/// the CSV and Bitwarden JSON imports turn a note starting with them back
+/// into an API key.
+pub(crate) const API_KEY_FIELDS: [&str; 4] = ["API key", "Key ID", "URL", "Expires"];
+
+/// Custom fields whose values are overwritten when they are dropped.
+struct WipedFields(Vec<CustomField>);
+
+impl Drop for WipedFields {
+    fn drop(&mut self) {
+        for f in &mut self.0 {
+            f.value.zeroize();
+        }
+    }
+}
+
+/// The custom fields an item is exported with: for an API key its key
+/// (always, so the imports recognise it), key id, URL and expiry (the
+/// non-empty ones) first, then its own fields.
+fn export_fields(item: &VaultItem) -> WipedFields {
+    let mut fields = Vec::with_capacity(item.fields.len() + 4);
+    if let Some(api) = item.api_key.as_ref() {
+        let values = [&api.key, &api.key_id, &api.url, &api.expires];
+        for (i, (name, value)) in API_KEY_FIELDS.iter().zip(values).enumerate() {
+            if i == 0 || !value.is_empty() {
+                fields.push(CustomField {
+                    name: (*name).to_owned(),
+                    value: value.clone(),
+                    kind: if i == 0 {
+                        FieldKind::Hidden
+                    } else {
+                        FieldKind::Text
+                    },
+                });
+            }
+        }
+    }
     fields.extend(item.fields.iter().cloned());
-    Cow::Owned(fields)
+    WipedFields(fields)
 }
 
 fn field_value(kind: FieldKind, value: &str) -> String {
@@ -188,6 +205,7 @@ pub fn export_csv(data: &VaultData) -> String {
         // start of the cell (and of every line).
         let fields = Zeroizing::new(
             item_fields
+                .0
                 .iter()
                 .map(|f| {
                     format!(
@@ -271,6 +289,7 @@ fn bw_item(item: &VaultItem) -> Value {
         ItemType::Identity => 4,
     };
     let fields: Vec<Value> = export_fields(item)
+        .0
         .iter()
         .map(|f| {
             json!({

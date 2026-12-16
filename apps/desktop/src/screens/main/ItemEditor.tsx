@@ -444,6 +444,8 @@ function ApiKeyFields({ apiKey, onChange }: { apiKey: ApiKeyData; onChange: (pat
           id={expiresId}
           className="input"
           type="date"
+          min="1000-01-01"
+          max="9999-12-31"
           value={apiKey.expires}
           onChange={(e) => onChange({ expires: e.target.value })}
         />

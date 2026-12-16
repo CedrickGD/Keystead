@@ -1813,11 +1813,15 @@ Export von Bitwarden-Dateien bleiben als Funktion). Dazu:
   dazu Notizen, Tags, Felder, Anhänge wie gewohnt. Eigener Eintrag in der
   Seitenleiste und im „Neu“-Menü, Browser-Dashboard und TUI/CLI zeigen ihn
   (`keystead-cli get … password` kopiert den Schlüssel).
-- **Kompatibilität:** ältere Builds (auch das Handy vor dem Update) können
-  einen Tresor mit API-Schlüssel nicht öffnen – erst alle Geräte updaten,
-  dann den ersten Schlüssel anlegen.
-- Export nach CSV/Bitwarden-JSON als sichere Notiz mit Feldern; ein
-  Re-Import ergibt eine Notiz (kein Rück-Mapping).
+- **Kompatibilität:** ein Tresor mit API-Schlüssel ist Dateiformat 3.
+  Ältere Builds lehnen ihn sauber ab („neuere Version“) statt ihn für
+  beschädigt zu halten und beim Sync zu überschreiben (Fund aus den
+  Gemini-/GPT-Reviews gegen beta.45, das noch Format 1/2 schrieb). Trotzdem:
+  erst alle Geräte updaten, dann den ersten Schlüssel anlegen.
+- Export nach CSV/Bitwarden-JSON als sichere Notiz mit Feldern („API key“
+  verborgen zuerst); beide Importe machen daraus wieder einen API-Schlüssel.
+- Die Erweiterung bekommt bei `search` nur noch Logins (vorher alle Typen,
+  ohne Geheimnisse).
 
 ## Bekannte Grenzen / offene Punkte
 

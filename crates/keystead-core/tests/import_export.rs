@@ -10,7 +10,7 @@ use keystead_core::export::{
 use keystead_core::format::VaultFile;
 use keystead_core::import::{
     import_bitwarden_json, import_csv, import_into, import_keystead_export, import_legacy_file,
-    legacy_scan_dir,
+    import_text_into, legacy_scan_dir,
 };
 use keystead_core::model::{
     ApiKeyData, CardData, CustomField, FieldKind, Folder, GeneratedPassword, IdentityData,
@@ -1092,43 +1092,97 @@ fn encrypted_export_default_params() {
 }
 
 /// API keys travel as they are in the Keystead file and as secure notes
-/// with the key in a hidden "API key" field in CSV and Bitwarden JSON.
+/// with the key in a hidden "API key" field in CSV and Bitwarden JSON; both
+/// imports turn such a note back into an API key.
 #[test]
-fn api_key_export() {
+fn api_key_export_round_trips() {
     let mut item = VaultItem::new(ItemType::ApiKey, "OpenAI");
     item.id = "api-1".into();
     item.api_key = Some(ApiKeyData {
         key: "sk-test-123".into(),
         key_id: "proj_42".into(),
         url: "https://platform.openai.com".into(),
-        expires: String::new(),
+        expires: "2027-01-31".into(),
     });
     item.fields.push(CustomField {
         name: "Env".into(),
         value: "OPENAI_API_KEY".into(),
         kind: FieldKind::Text,
     });
+    // A second key of the same name: not a duplicate of the first.
+    let mut other = VaultItem::new(ItemType::ApiKey, "OpenAI");
+    other.id = "api-2".into();
+    other.api_key = Some(ApiKeyData {
+        key: "sk-other-456".into(),
+        ..Default::default()
+    });
     let data = VaultData {
-        items: vec![item.clone()],
+        items: vec![item.clone(), other.clone()],
         ..Default::default()
     };
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("keys.keystead");
     export_encrypted_with_params(&data, &path, "pw", KdfParams::insecure_for_tests()).unwrap();
+    assert_eq!(VaultFile::read(&path).unwrap().version, 3);
     let (items, _) = import_keystead_export(&path, "pw").unwrap();
-    assert_eq!(items, vec![item]);
+    assert_eq!(items, data.items);
 
     let json = export_bitwarden_json(&data);
-    let (items, _, _) = import_bitwarden_json(&json).unwrap();
-    assert_eq!(items[0].item_type, ItemType::Note);
-    let names: Vec<_> = items[0].fields.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(names, ["API key", "Key ID", "URL", "Env"]);
-    assert_eq!(items[0].fields[0].kind, FieldKind::Hidden);
-    assert_eq!(field(&items[0], "API key"), Some("sk-test-123"));
+    let raw: Value = serde_json::from_str(&json).unwrap();
+    let names: Vec<_> = raw["items"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["API key", "Key ID", "URL", "Expires", "Env"]);
+    assert_eq!(raw["items"][0]["fields"][0]["type"], 1, "hidden");
 
     let csv = export_csv(&data);
-    let (items, _, _) = import_csv(&csv).unwrap();
+    for (format, (items, _, _)) in [
+        ("json", import_bitwarden_json(&json).unwrap()),
+        ("csv", import_csv(&csv).unwrap()),
+    ] {
+        assert_eq!(items.len(), 2, "{format}");
+        assert_eq!(items[0].item_type, ItemType::ApiKey, "{format}");
+        assert_eq!(items[0].api_key, item.api_key, "{format}");
+        assert_eq!(items[0].fields, item.fields, "{format}");
+        assert_eq!(items[0].notes, "");
+        assert_eq!(items[1].item_type, ItemType::ApiKey, "{format}");
+        assert_eq!(items[1].api_key, other.api_key, "{format}");
+        assert!(items[1].fields.is_empty(), "{format}");
+        assert!(!items[0].discord && !items[1].discord);
+    }
+
+    // Importing both into a vault keeps both keys; importing them again
+    // finds them as duplicates.
+    let store_dir = tempfile::tempdir().unwrap();
+    let store = VaultStore::new(store_dir.path());
+    let mut vault = store
+        .create_vault_with_params("V", "pw", KdfParams::insecure_for_tests())
+        .unwrap();
+    let first = import_text_into(&mut vault, "csv", &csv).unwrap();
+    assert_eq!(first.imported, 2);
+    let again = import_text_into(&mut vault, "bitwarden_json", &json).unwrap();
+    assert_eq!((again.imported, again.duplicate_count), (0, 2));
+
+    // A note that merely mentions an API key stays a note.
+    let note = VaultItem {
+        id: "n".into(),
+        item_type: ItemType::Note,
+        name: "Hinweis".into(),
+        fields: vec![CustomField {
+            name: "Key ID".into(),
+            value: "x".into(),
+            kind: FieldKind::Text,
+        }],
+        ..Default::default()
+    };
+    let (items, _, _) = import_bitwarden_json(&export_bitwarden_json(&VaultData {
+        items: vec![note],
+        ..Default::default()
+    }))
+    .unwrap();
     assert_eq!(items[0].item_type, ItemType::Note);
-    assert_eq!(field(&items[0], "API key"), Some("sk-test-123"));
 }

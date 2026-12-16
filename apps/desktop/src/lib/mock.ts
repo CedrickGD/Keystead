@@ -166,6 +166,7 @@ import {
 } from "./demo/mockAttachments";
 import { mockBreachCount, mockPwnedReport } from "./demo/pwned";
 import { parseSecretField, redactItem, storedSecret } from "./demo/redact";
+import { isIsoDate } from "./utils";
 
 export { mockPickAttachmentFile } from "./demo/mockAttachments";
 
@@ -920,7 +921,7 @@ function normalizeItem(input: VaultItem): VaultItem {
     api.keyId = api.keyId.trim();
     api.url = api.url.trim();
     api.expires = api.expires.trim();
-    if (api.expires && !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(api.expires)) fail("invalid_input:api_key_expires");
+    if (api.expires && !isIsoDate(api.expires)) fail("invalid_input:api_key_expires");
   }
   if (item.type !== "login") item.passwordHistory = [];
   // Like the core: only logins and notes reach the Discord bot; an empty SSO block is dropped.

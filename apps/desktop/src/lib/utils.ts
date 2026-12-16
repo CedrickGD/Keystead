@@ -114,6 +114,27 @@ export function itemSubtitle(item: ItemListEntry): string {
   }
 }
 
+/** A real calendar date "YYYY-MM-DD", year 1000–9999 (like `vault::is_iso_date` in the core). */
+export function isIsoDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return year >= 1000 && days !== undefined && day >= 1 && day <= days;
+}
+
+/** Today as "YYYY-MM-DD" in local time. */
+export function localIsoDate(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** An API key's expiry date ("YYYY-MM-DD") is over: the day has passed (local calendar). */
+export function isExpired(expires: string, now: Date = new Date()): boolean {
+  return isIsoDate(expires) && expires < localIsoDate(now);
+}
+
 export function hostOf(uri: string): string | null {
   const value = uri.trim();
   if (!value) return null;

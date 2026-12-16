@@ -514,3 +514,9 @@ a {
     width: auto;
   }
 }
+
+/* An API key past its expiry date. */
+.field-value .expired {
+  color: var(--danger);
+  font-weight: 500;
+}

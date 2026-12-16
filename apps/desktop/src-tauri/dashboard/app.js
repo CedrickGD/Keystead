@@ -29,7 +29,7 @@ const token = () => sessionStorage.getItem(TOKEN_KEY) || "";
 
 const de = {
   all: "Alle Elemente", favorites: "Favoriten", logins: "Logins", cards: "Karten", identities: "Identitäten",
-  notes: "Sichere Notizen", apiKeys: "API-Schlüssel", key: "Schlüssel", keyId: "Schlüssel-ID", url: "URL", expires: "Läuft ab", folders: "Ordner", search: "Suchen …", empty: "Keine Elemente", noResults: "Keine Treffer",
+  notes: "Sichere Notizen", apiKeys: "API-Schlüssel", key: "Schlüssel", keyId: "Schlüssel-ID", url: "URL", expires: "Läuft ab", expired: "abgelaufen", folders: "Ordner", search: "Suchen …", empty: "Keine Elemente", noResults: "Keine Treffer",
   select: "Wähle links ein Element aus.", username: "Benutzername", password: "Passwort", totp: "Einmalcode (2FA)",
   website: "Website", websites: "Websites", signInWith: "Anmelden mit", provider: "Anbieter", account: "Konto",
   organization: "Organisation", cardholder: "Karteninhaber", number: "Kartennummer", expiry: "Gültig bis",
@@ -47,7 +47,7 @@ const de = {
 };
 const en = {
   all: "All items", favorites: "Favorites", logins: "Logins", cards: "Cards", identities: "Identities",
-  notes: "Secure notes", apiKeys: "API keys", key: "Key", keyId: "Key ID", url: "URL", expires: "Expires", folders: "Folders", search: "Search …", empty: "No items", noResults: "No matches",
+  notes: "Secure notes", apiKeys: "API keys", key: "Key", keyId: "Key ID", url: "URL", expires: "Expires", expired: "expired", folders: "Folders", search: "Search …", empty: "No items", noResults: "No matches",
   select: "Pick an item on the left.", username: "Username", password: "Password", totp: "One-time code (2FA)",
   website: "Website", websites: "Websites", signInWith: "Sign in with", provider: "Provider", account: "Account",
   organization: "Organization", cardholder: "Cardholder", number: "Card number", expiry: "Expires",
@@ -375,11 +375,12 @@ function detail() {
   }
   if (item.apiKey) {
     const a = item.apiKey;
-    sections.push(section(T.types.apiKey, [
+    const rows = [
       a.hasKey ? secretRow(item, T.key, "apiKey", { mono: true }) : null,
       a.keyId ? plainRow(T.keyId, a.keyId) : null,
-      a.expires ? plainRow(T.expires, a.expires) : null,
-    ]));
+      a.expires ? expiryRow(a.expires) : null,
+    ].filter(Boolean);
+    if (rows.length) sections.push(section(T.types.apiKey, rows));
     if (a.url.trim()) sections.push(section(T.url, [linkRow(a.url)]));
   }
   if (item.hasNotes) {
@@ -424,6 +425,21 @@ function actionButton(name, label, onclick) {
 
 function plainRow(label, value, options) {
   return fieldRow(label, value || "—", value ? [actionButton("copy", T.copy, () => copyPlain(value))] : [], options);
+}
+
+/** An API key's expiry ("YYYY-MM-DD"), shown as a local date; red once the day is over. */
+function expiryRow(expires) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expires);
+  if (!m) return plainRow(T.expires, expires);
+  const date = new Date(0);
+  date.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  date.setHours(0, 0, 0, 0);
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const expired = expires < today;
+  const text = date.toLocaleDateString(navigator.language) + (expired ? ` · ${T.expired}` : "");
+  return fieldRow(T.expires, h("span", { class: expired ? "expired" : "", text }), []);
 }
 
 function linkRow(uri) {

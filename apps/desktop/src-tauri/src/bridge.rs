@@ -230,6 +230,10 @@ impl VaultBackend for Backend {
     fn search(&self, query: &str) -> Result<Vec<ItemSummary>, BridgeError> {
         Ok(self.core()?.read(|v| {
             let mut rows = v.search(query);
+            // The extension works with logins only: other items (cards, API
+            // keys …) never leave the app, and cannot crowd logins out of
+            // the dispatcher's limit.
+            rows.retain(|r| r.item_type == ItemType::Login);
             // The dispatcher keeps the first 50 rows; icons go to the first
             // few of those.
             crate::icons::attach_icons(v, &mut rows);
@@ -562,6 +566,23 @@ mod tests {
 
     fn stored_last_vault(core: &Core) -> Option<String> {
         Settings::load_from(&core.data_dir().join("settings.json")).last_vault_id
+    }
+
+    /// The extension's search sees logins only – no API keys, notes or
+    /// cards, not even their names.
+    #[test]
+    fn search_returns_logins_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, backend, _, _) = two_vaults(dir.path());
+        core.mutate(|v| {
+            v.save_item(VaultItem::new(ItemType::Login, "OpenAI Login"))?;
+            v.save_item(VaultItem::new(ItemType::ApiKey, "OpenAI Key"))?;
+            v.save_item(VaultItem::new(ItemType::Note, "OpenAI Note"))
+        })
+        .unwrap();
+        let rows = backend.search("openai").unwrap();
+        let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["OpenAI Login"]);
     }
 
     #[test]

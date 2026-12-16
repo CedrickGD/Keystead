@@ -432,6 +432,7 @@ impl Lang {
                         Some(M::ErrTotp)
                     }
                     "totp_uri" => Some(M::ErrTotpUri),
+                    "api_key_expires" => Some(M::InvalidDate),
                     _ => None,
                 };
                 match known {

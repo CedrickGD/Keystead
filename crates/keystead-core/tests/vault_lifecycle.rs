@@ -1845,3 +1845,62 @@ fn discord_bot_requests_add_change_trash_and_import() {
         "not_found"
     );
 }
+
+/// API keys: the core trims them, refuses an impossible expiry date, finds
+/// them by key id and URL (never by the key) and writes the vault as format
+/// version 3 while one exists.
+#[test]
+fn api_keys_are_normalised_and_versioned() {
+    use keystead_core::model::ApiKeyData;
+    use keystead_core::vault::is_iso_date;
+
+    let (_dir, store) = store();
+    let mut v = create(&store, "Keys");
+    let mut item = VaultItem::new(ItemType::ApiKey, "OpenAI");
+    item.discord = true;
+    item.api_key = Some(ApiKeyData {
+        key: "  sk-secret-1\n".into(),
+        key_id: " proj_42 ".into(),
+        url: "https://platform.openai.com ".into(),
+        expires: "2028-02-29".into(),
+    });
+    let saved = v.save_item(item.clone()).unwrap();
+    let api = saved.api_key.clone().unwrap();
+    assert_eq!(api.key, "sk-secret-1");
+    assert_eq!(api.key_id, "proj_42");
+    assert_eq!(api.url, "https://platform.openai.com");
+    assert!(!saved.discord, "API keys never reach the Discord bot");
+    assert!(saved.login.is_none());
+    assert_eq!(v.search("proj_42").len(), 1);
+    assert_eq!(v.search("openai.com").len(), 1);
+    assert!(v.search("sk-secret").is_empty());
+    let file = VaultFile::read(v.path()).unwrap();
+    assert_eq!(file.version, 3);
+
+    for bad in [
+        "2027-02-29",
+        "2026-04-31",
+        "0026-06-30",
+        "2026-13-01",
+        "26-01-01",
+    ] {
+        assert!(!is_iso_date(bad), "{bad}");
+        let mut wrong = saved.clone();
+        wrong.api_key.as_mut().unwrap().expires = bad.into();
+        assert_eq!(
+            v.save_item(wrong).unwrap_err().code(),
+            "invalid_input:api_key_expires"
+        );
+    }
+    assert!(is_iso_date("2000-02-29") && is_iso_date("2026-12-31"));
+
+    // Deleting the last API key lets older builds read the vault again.
+    v.trash_item(&saved.id).unwrap();
+    assert_eq!(
+        VaultFile::read(v.path()).unwrap().version,
+        3,
+        "trash counts"
+    );
+    v.delete_item(&saved.id).unwrap();
+    assert_eq!(VaultFile::read(v.path()).unwrap().version, 1);
+}

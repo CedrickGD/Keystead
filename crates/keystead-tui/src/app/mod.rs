@@ -949,10 +949,10 @@ impl App {
                 M::NoUsername,
             ),
             CopyWhat::Password => {
-                let label = if item.item_type == ItemType::Card {
-                    M::WhatCardNumber
-                } else {
-                    M::WhatPassword
+                let label = match item.item_type {
+                    ItemType::Card => M::WhatCardNumber,
+                    ItemType::ApiKey => M::WhatApiKey,
+                    _ => M::WhatPassword,
                 };
                 (
                     Zeroizing::new(password_of(item)),

@@ -2362,10 +2362,15 @@ files, settings, plain-text exports) share this.
   `1` (`format::FORMAT_VERSION`) for a vault without attachments – new
   vaults, and always the Keystead export –, `2`
   (`format::FORMAT_VERSION_ATTACHMENTS`) iff `VaultData.attachments` is not
-  empty, and `1` again with the save that removes the last attachment. Both
+  empty, and `1` again with the save that removes the last attachment;
+  `3` (`format::FORMAT_VERSION_API_KEYS`) iff an item – trashed ones
+  included – is of type `apiKey` (with or without attachments), so builds
+  that do not know the type refuse the vault cleanly
+  (`unsupported:vault format version 3`) instead of failing to read the
+  payload, which their sync would take for a forged copy and replace. All
   versions have the layout above; version 2 only announces that the payload
   carries attachment entries with their blob keys (see "Attachments"). The
-  reader accepts 1 and 2 (`format::SUPPORTED_VERSIONS`). Mixed versions:
+  reader accepts 1 to 3 (`format::SUPPORTED_VERSIONS`). Mixed versions:
   builds that read version 1 only (before beta.9) refuse a vault with
   attachments cleanly (`unsupported:vault format version 2`) instead of
   silently dropping the keys on their next save; beta.9 (this reader, no
@@ -2396,10 +2401,13 @@ files, settings, plain-text exports) share this.
 pub mod error;    // pub enum Error { Io, Json, WrongPassword, Corrupt(String), Conflict, KeyChanged, Rollback, NotFound(String), InvalidInput(String), Unsupported(String) }  pub type Result<T>
 pub mod model;    // see crates/keystead-core/src/model.rs (the data contract); VaultItem.tags = free user tags, normalised and limited by the core (see "Tags")
                   // ItemType "apiKey" (API-Schlüssel): VaultItem.apiKey = ApiKeyData { key (secret), keyId, url, expires "YYYY-MM-DD" | "" };
-                  // save_item trims all four and refuses another expiry format (invalid_input:api_key_expires). Builds older than
-                  // the 2026-12-16 beta cannot read a vault that holds one (unknown item type). CSV / Bitwarden JSON export an API key
-                  // as a secure note with the fields "API key" (hidden), "Key ID", "URL", "Expires" first; the Keystead file keeps it as is.
-                  // The extension and the Discord bot never see API keys (logins / logins and notes only).
+                  // save_item trims all four and refuses an expiry that is no real calendar date, year 1000-9999
+                  // (invalid_input:api_key_expires); imports trim and drop such an expiry instead. A vault with an API key is file
+                  // format version 3 (see "Vault file format"). CSV / Bitwarden JSON export an API key as a secure note whose first
+                  // fields are "API key" (hidden, always), then the non-empty ones of "Key ID", "URL", "Expires"; both imports turn
+                  // a note starting with those fields back into an API key (so it stays hidden, off the Discord bot, and two keys
+                  // of the same name are no duplicates). The Keystead file keeps it as is.
+                  // The extension (bridge `search` answers logins only) and the Discord bot never see API keys.
 pub mod crypto;   // KdfParams, derive_key, seal/open (XChaCha20-Poly1305), random bytes
 pub mod format;   // VaultFile (serde of the JSON above), read/write atomic
 pub mod paths;    // data_dir(), vaults_dir(), settings_path(), legacy_dir(), is_portable(), set_data_dir_override()/data_dir_override() (mobile)
@@ -4484,7 +4492,7 @@ Error codes: `not_paired`, `pairing_denied`, `locked`, `wrong_password`, `not_fo
 | `lock` | yes | – | `null` |
 | `focus_app` | no | – | `null` (shows/raises the window) |
 | `logins_for_url` | yes, unlocked | `url` | `ItemSummary[]` (optional `icon`, see below) |
-| `search` | yes, unlocked | `query` | `ItemSummary[]` (max 50; optional `icon`) |
+| `search` | yes, unlocked | `query` | `ItemSummary[]` of logins only (max 50; optional `icon`) |
 | `get_login` | yes, unlocked | `itemId` | `{ id, name, username, password, totp: TotpCode\|null, uris: string[] }` |
 | `get_totp` | yes, unlocked | `itemId` | `TotpCode` |
 | `generate_password` | yes | `options?` (GeneratorOptions partial), `remember?: bool` | `string` – every option the request does not set comes from the app's default generator preset (see below); stored in the generator history if unlocked – unless `remember: false`: a preview, not stored, no user activity. The current extension sends `remember: false` on every request (extensions up to 2.0.0 only for page suggestions): the popup's own options in full, or no `options` / `{}` for the default preset |

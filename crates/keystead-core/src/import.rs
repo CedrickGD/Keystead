@@ -20,15 +20,15 @@ use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, KeyIvInit};
 use hmac::{KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto;
 use crate::error::{Error, Result};
 use crate::export;
 use crate::format::VaultFile;
 use crate::model::{
-    CardData, CustomField, FieldKind, Folder, IdentityData, ItemType, LoginData, LoginUri,
-    PasswordHistoryEntry, UriMatch, VaultItem,
+    ApiKeyData, CardData, CustomField, FieldKind, Folder, IdentityData, ItemType, LoginData,
+    LoginUri, PasswordHistoryEntry, UriMatch, VaultItem,
 };
 use crate::paths;
 use crate::util;
@@ -1281,12 +1281,54 @@ fn parse_csv(text: &str) -> Result<ParsedImport> {
             CsvFormat::Generic => csv_generic_row(&row, &mut folders),
         };
         match item {
-            Some(item) => out.items.push(item),
+            Some(mut item) => {
+                restore_api_key(&mut item);
+                out.items.push(item);
+            }
             None => out.skip(format!("Row {line} skipped: no usable data.")),
         }
     }
     out.folders = folders.folders;
     Ok(out)
+}
+
+/// Turns a secure note back into an API key if it starts with the custom
+/// fields Keystead's CSV / Bitwarden JSON export writes for one
+/// ([`crate::export`]): "API key", then optionally "Key ID", "URL" and
+/// "Expires" (a valid date), in this order. Without that, a re-imported key
+/// would be a plain note: its field possibly no longer hidden, open to the
+/// Discord bot, and two keys with the same name taken for duplicates.
+fn restore_api_key(item: &mut VaultItem) {
+    if item.item_type != ItemType::Note
+        || item.fields.first().map(|f| f.name.as_str()) != Some(export::API_KEY_FIELDS[0])
+    {
+        return;
+    }
+    let mut api = ApiKeyData::default();
+    let mut taken = 0;
+    for (i, name) in export::API_KEY_FIELDS.iter().enumerate() {
+        let Some(field) = item.fields.get(taken) else {
+            break;
+        };
+        if field.name != *name {
+            continue;
+        }
+        let slot = match i {
+            0 => &mut api.key,
+            1 => &mut api.key_id,
+            2 => &mut api.url,
+            _ if vault::is_iso_date(field.value.trim()) => &mut api.expires,
+            _ => break,
+        };
+        *slot = item.fields[taken].value.clone();
+        taken += 1;
+    }
+    for mut field in item.fields.drain(..taken) {
+        field.value.zeroize();
+    }
+    item.item_type = ItemType::ApiKey;
+    item.api_key = Some(api);
+    item.normalize();
 }
 
 /// The one CSV record [`parse_csv`] reads every row into; its buffer is
@@ -1583,6 +1625,7 @@ fn bw_item(obj: &Map<String, Value>, out: &mut ParsedImport) {
     item.fields = fields;
     item.normalize();
     ensure_name(&mut item);
+    restore_api_key(&mut item);
     out.items.push(item);
 }
 

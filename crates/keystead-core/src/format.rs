@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::crypto::{self, KdfParams, SecretKey, SALT_LEN};
 use crate::error::{Error, Result};
-use crate::model::{now_ms, UnknownFields, VaultData, VaultInfo};
+use crate::model::{now_ms, ItemType, UnknownFields, VaultData, VaultInfo};
 use crate::util;
 
 /// Value of the `format` field.
@@ -33,19 +33,29 @@ pub const FORMAT_VERSION: u32 = 1;
 /// that only read version 1 refuse such a file (`unsupported:vault format
 /// version 2`) instead of dropping the keys on their next save.
 pub const FORMAT_VERSION_ATTACHMENTS: u32 = 2;
+/// Format version of files whose payload holds an API key item
+/// ([`ItemType::ApiKey`], trashed ones included), with or without
+/// attachments: same layout, but builds that do not know the item type
+/// refuse the file (`unsupported:vault format version 3`) instead of
+/// failing to read the payload – which their sync would take for a forged
+/// copy and replace with their own.
+pub const FORMAT_VERSION_API_KEYS: u32 = 3;
 /// Format versions [`VaultFile::parse`] accepts. Every write derives the
-/// version from the payload ([`version_for`]): 2 while there are
-/// attachments, back to 1 once the last one is removed, so older builds
-/// open the vault again. Header keys ([`VaultFile::extra`]) and top-level
+/// version from the payload ([`version_for`]): 3 while there are API keys,
+/// else 2 while there are attachments, back to 1 once the last one is
+/// removed, so older builds open the vault again. Header keys ([`VaultFile::extra`]) and top-level
 /// payload keys ([`VaultData::extra`]) this build does not know survive
 /// every save. Any other version → `unsupported:vault format version <n>`.
-pub const SUPPORTED_VERSIONS: RangeInclusive<u32> = 1..=2;
+pub const SUPPORTED_VERSIONS: RangeInclusive<u32> = 1..=3;
 
 /// The format version a file with payload `data` is written as:
-/// [`FORMAT_VERSION_ATTACHMENTS`] iff `data.attachments` is not empty,
+/// [`FORMAT_VERSION_API_KEYS`] iff an item (trashed or not) is an API key,
+/// else [`FORMAT_VERSION_ATTACHMENTS`] iff `data.attachments` is not empty,
 /// [`FORMAT_VERSION`] otherwise.
 pub fn version_for(data: &VaultData) -> u32 {
-    if data.attachments.is_empty() {
+    if data.items.iter().any(|i| i.item_type == ItemType::ApiKey) {
+        FORMAT_VERSION_API_KEYS
+    } else if data.attachments.is_empty() {
         FORMAT_VERSION
     } else {
         FORMAT_VERSION_ATTACHMENTS
@@ -864,10 +874,10 @@ mod tests {
         ));
         let (file, _, _) = sample_file("pw");
         let mut v: serde_json::Value = serde_json::from_slice(&file.to_json().unwrap()).unwrap();
-        v["version"] = 3.into();
+        v["version"] = 4.into();
         let err = VaultFile::parse(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(matches!(err, Error::Unsupported(_)), "{err:?}");
-        assert_eq!(err.code(), "unsupported:vault format version 3");
+        assert_eq!(err.code(), "unsupported:vault format version 4");
         v["version"] = 1.into();
         v["kdf"]["memoryKib"] = (4u64 * 1024 * 1024).into();
         assert!(matches!(
@@ -888,12 +898,36 @@ mod tests {
         ));
     }
 
+    /// An API key item (also in the trash) makes the file version 3 – with
+    /// or without attachments – so builds that do not know the type refuse
+    /// it instead of taking the payload for damaged; without one the
+    /// version falls back to 2 / 1.
+    #[test]
+    fn api_keys_make_version_3() {
+        let (mut file, key, mut data) = sample_file("pw");
+        let mut api = VaultItem::new(ItemType::ApiKey, "OpenAI");
+        api.id = "k".into();
+        api.deleted_at = Some(1);
+        data.items.push(api);
+        assert_eq!(version_for(&data), FORMAT_VERSION_API_KEYS);
+        file.encrypt_payload(&key, &data).unwrap();
+        let parsed = VaultFile::parse(&file.to_json().unwrap()).unwrap();
+        assert_eq!(parsed.version, 3);
+        assert_eq!(parsed.decrypt_payload(&key).unwrap(), data);
+        data.attachments.insert("a1".into(), Default::default());
+        assert_eq!(version_for(&data), 3);
+        data.items.retain(|i| i.item_type != ItemType::ApiKey);
+        assert_eq!(version_for(&data), 2);
+        data.attachments.clear();
+        assert_eq!(version_for(&data), 1);
+    }
+
     /// The header version follows the payload: 2 while there are
-    /// attachments, 1 otherwise; both are read, version 3 is refused, and
+    /// attachments, 1 otherwise; both are read, version 4 is refused, and
     /// header and payload keys this build does not know survive a save.
     #[test]
-    fn reads_version_1_and_2_only() {
-        assert_eq!(SUPPORTED_VERSIONS, 1..=2);
+    fn reads_version_1_to_3_only() {
+        assert_eq!(SUPPORTED_VERSIONS, 1..=3);
         assert!(SUPPORTED_VERSIONS.contains(&FORMAT_VERSION));
         assert!(SUPPORTED_VERSIONS.contains(&FORMAT_VERSION_ATTACHMENTS));
         let (mut file, key, mut data) = sample_file("pw");
@@ -961,7 +995,7 @@ mod tests {
         v["version"] = 1.into();
         let lenient = VaultFile::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
         assert_eq!(lenient.decrypt_payload(&key).unwrap(), data);
-        for version in [0u64, 3, u64::from(u32::MAX) + 1] {
+        for version in [0u64, 4, u64::from(u32::MAX) + 1] {
             v["version"] = version.into();
             let err = VaultFile::parse(&serde_json::to_vec(&v).unwrap()).unwrap_err();
             assert_eq!(

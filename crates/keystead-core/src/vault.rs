@@ -25,9 +25,9 @@ use crate::icons;
 use crate::import::{self, ConflictMode, ImportPlan, ImportReport};
 use crate::matching;
 use crate::model::{
-    now_ms, AttachmentEntry, AttachmentInfo, DiscordBotConfig, Folder, GeneratedPassword,
-    GeneratedPasswordInfo, ItemSummary, ItemType, PasswordHistoryEntry, VaultData, VaultInfo,
-    VaultItem,
+    now_ms, ApiKeyData, AttachmentEntry, AttachmentInfo, DiscordBotConfig, Folder,
+    GeneratedPassword, GeneratedPasswordInfo, ItemSummary, ItemType, PasswordHistoryEntry,
+    VaultData, VaultInfo, VaultItem,
 };
 use crate::sync::{self, SyncHead};
 use crate::util;
@@ -260,12 +260,32 @@ fn normalize_sso(item: &mut VaultItem) {
 }
 
 /// Trims the parts of an API key (a pasted key often brings a line break)
-/// and checks the expiry date: empty or "YYYY-MM-DD"
+/// and checks the expiry date: empty or a real "YYYY-MM-DD" date
 /// (`invalid_input:api_key_expires` otherwise).
 fn normalize_api_key(item: &mut VaultItem) -> Result<()> {
     let Some(api) = item.api_key.as_mut() else {
         return Ok(());
     };
+    trim_api_key(api);
+    if !api.expires.is_empty() && !is_iso_date(&api.expires) {
+        return Err(Error::invalid("api_key_expires"));
+    }
+    Ok(())
+}
+
+/// [`normalize_api_key`] for imported items, where nothing is refused: an
+/// expiry that is no valid date is dropped.
+fn normalize_api_key_lossy(item: &mut VaultItem) {
+    if let Some(api) = item.api_key.as_mut() {
+        trim_api_key(api);
+        if !is_iso_date(&api.expires) {
+            api.expires.zeroize();
+            api.expires.clear();
+        }
+    }
+}
+
+fn trim_api_key(api: &mut ApiKeyData) {
     for field in [
         &mut api.key,
         &mut api.key_id,
@@ -279,25 +299,31 @@ fn normalize_api_key(item: &mut VaultItem) -> Result<()> {
             owned.zeroize();
         }
     }
-    if !api.expires.is_empty() && !is_iso_date(&api.expires) {
-        return Err(Error::invalid("api_key_expires"));
-    }
-    Ok(())
 }
 
-/// A plausible "YYYY-MM-DD" date (month 1–12, day 1–31).
+/// A real calendar date "YYYY-MM-DD" (year 1000–9999, leap years
+/// respected).
 pub fn is_iso_date(s: &str) -> bool {
     let b = s.as_bytes();
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
         return false;
     }
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
     if !(digits(0..4) && digits(5..7) && digits(8..10)) {
         return false;
     }
-    let month: u8 = s[5..7].parse().unwrap_or(0);
-    let day: u8 = s[8..10].parse().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
+    let year: u32 = s[0..4].parse().unwrap_or(0);
+    let month: u32 = s[5..7].parse().unwrap_or(0);
+    let day: u32 = s[8..10].parse().unwrap_or(0);
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    year >= 1000 && (1..=days).contains(&day)
 }
 
 pub(crate) fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>> {
@@ -1658,6 +1684,7 @@ fn add_imported(
             item.name = "?".to_owned();
         }
         item.tags = normalize_tags_lossy(std::mem::take(&mut item.tags));
+        normalize_api_key_lossy(&mut item);
         item.folder_id = item.folder_id.and_then(|f| id_map.get(&f).cloned());
         item.deleted_at = None;
         if item.created_at <= 0 {
