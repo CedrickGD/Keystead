@@ -59,6 +59,9 @@ WebView2 (ist auf Win 10/11 vorhanden).
 - Stabile Version: Tag `vX.Y.Z` → Release als „Latest“. Danach `version` in
   `apps/desktop/src-tauri/tauri.conf.json` hochzählen (sonst sortieren spätere
   Betas darunter; CI warnt).
+  Zeigt der Tag auf einen `[skip ci]`-Commit, startet GitHub keinen Lauf:
+  dann `gh workflow run build.yml --ref vX.Y.Z` (so bei v2.0.1,
+  2026-12-16: API-Schlüssel samt Review-Fixes).
 - Betas sind Pre-Releases (nie „Latest“); der Stabil-Kanal – seit 2.0.0 der
   Standard für neue Installationen – sieht sie nicht. Bestehende
   Installationen behalten ihren gespeicherten Kanal.
