@@ -29,7 +29,7 @@ const token = () => sessionStorage.getItem(TOKEN_KEY) || "";
 
 const de = {
   all: "Alle Elemente", favorites: "Favoriten", logins: "Logins", cards: "Karten", identities: "Identitäten",
-  notes: "Sichere Notizen", folders: "Ordner", search: "Suchen …", empty: "Keine Elemente", noResults: "Keine Treffer",
+  notes: "Sichere Notizen", apiKeys: "API-Schlüssel", key: "Schlüssel", keyId: "Schlüssel-ID", url: "URL", expires: "Läuft ab", folders: "Ordner", search: "Suchen …", empty: "Keine Elemente", noResults: "Keine Treffer",
   select: "Wähle links ein Element aus.", username: "Benutzername", password: "Passwort", totp: "Einmalcode (2FA)",
   website: "Website", websites: "Websites", signInWith: "Anmelden mit", provider: "Anbieter", account: "Konto",
   organization: "Organisation", cardholder: "Karteninhaber", number: "Kartennummer", expiry: "Gültig bis",
@@ -42,12 +42,12 @@ const de = {
   offlineTitle: "Keystead nicht erreichbar", offlineText: "Läuft die Keystead-App noch? Öffne das Dashboard dort erneut.",
   noTokenTitle: "Kein Zugang", noTokenText: "Öffne das Dashboard über Keystead („Im Browser öffnen“) – nur dieser Link enthält den Schlüssel.",
   readOnly: "Nur Ansicht – bearbeiten in der Keystead-App", items: (n) => `${n} Elemente`, seconds: (s) => `${s} s`,
-  types: { login: "Login", card: "Karte", identity: "Identität", note: "Notiz" },
+  types: { login: "Login", card: "Karte", identity: "Identität", note: "Notiz", apiKey: "API-Schlüssel" },
   identity: { title: "Anrede", firstName: "Vorname", lastName: "Nachname", email: "E-Mail", phone: "Telefon", company: "Firma", address1: "Adresse", address2: "Adresszusatz", postalCode: "PLZ", city: "Ort", state: "Bundesland", country: "Land", username: "Benutzername" },
 };
 const en = {
   all: "All items", favorites: "Favorites", logins: "Logins", cards: "Cards", identities: "Identities",
-  notes: "Secure notes", folders: "Folders", search: "Search …", empty: "No items", noResults: "No matches",
+  notes: "Secure notes", apiKeys: "API keys", key: "Key", keyId: "Key ID", url: "URL", expires: "Expires", folders: "Folders", search: "Search …", empty: "No items", noResults: "No matches",
   select: "Pick an item on the left.", username: "Username", password: "Password", totp: "One-time code (2FA)",
   website: "Website", websites: "Websites", signInWith: "Sign in with", provider: "Provider", account: "Account",
   organization: "Organization", cardholder: "Cardholder", number: "Card number", expiry: "Expires",
@@ -60,7 +60,7 @@ const en = {
   offlineTitle: "Keystead not reachable", offlineText: "Is the Keystead app still running? Open the dashboard there again.",
   noTokenTitle: "No access", noTokenText: "Open the dashboard from Keystead (“Open in browser”) – only that link carries the key.",
   readOnly: "View only – edit in the Keystead app", items: (n) => `${n} items`, seconds: (s) => `${s} s`,
-  types: { login: "Login", card: "Card", identity: "Identity", note: "Note" },
+  types: { login: "Login", card: "Card", identity: "Identity", note: "Note", apiKey: "API key" },
   identity: { title: "Title", firstName: "First name", lastName: "Last name", email: "Email", phone: "Phone", company: "Company", address1: "Address", address2: "Address line 2", postalCode: "Postal code", city: "City", state: "State", country: "Country", username: "Username" },
 };
 const T = navigator.language?.toLowerCase().startsWith("de") ? de : en;
@@ -194,6 +194,7 @@ function subtitle(item) {
   if (item.type === "login") return item.login?.username || item.login?.sso?.account || hostOf(item.login?.uris?.[0]?.uri) || "";
   if (item.type === "card") return [item.card?.brand, item.card?.number].filter(Boolean).join(" ");
   if (item.type === "identity") return [item.identity?.firstName, item.identity?.lastName].filter(Boolean).join(" ") || item.identity?.email || "";
+  if (item.type === "apiKey") return item.apiKey?.keyId || hostOf(item.apiKey?.url) || "";
   return "";
 }
 
@@ -222,6 +223,7 @@ function matches(item, terms) {
     item.login?.sso?.provider, item.login?.sso?.account, item.login?.sso?.organization,
     item.card?.brand, item.card?.cardholderName,
     ...Object.values(item.identity ?? {}),
+    item.apiKey?.keyId, item.apiKey?.url,
   ].filter(Boolean).join("\n").toLowerCase();
   return terms.every((t) => hay.includes(t));
 }
@@ -287,6 +289,7 @@ function sidebar() {
     entry(T.cards, { kind: "type", type: "card" }, count((i) => i.type === "card")),
     entry(T.identities, { kind: "type", type: "identity" }, count((i) => i.type === "identity")),
     entry(T.notes, { kind: "type", type: "note" }, count((i) => i.type === "note")),
+    entry(T.apiKeys, { kind: "type", type: "apiKey" }, count((i) => i.type === "apiKey")),
     folders.length ? h("div", { class: "side-label", text: T.folders }) : null,
     folders.map((f) => entry(f.name, { kind: "folder", id: f.id }, count((i) => i.folderId === f.id))),
   );
@@ -369,6 +372,15 @@ function detail() {
       .filter(([key]) => item.identity[key])
       .map(([key, label]) => plainRow(label, item.identity[key]));
     if (rows.length) sections.push(section(T.types.identity, rows));
+  }
+  if (item.apiKey) {
+    const a = item.apiKey;
+    sections.push(section(T.types.apiKey, [
+      a.hasKey ? secretRow(item, T.key, "apiKey", { mono: true }) : null,
+      a.keyId ? plainRow(T.keyId, a.keyId) : null,
+      a.expires ? plainRow(T.expires, a.expires) : null,
+    ]));
+    if (a.url.trim()) sections.push(section(T.url, [linkRow(a.url)]));
   }
   if (item.hasNotes) {
     // A secure note's text is a secret; other notes are in the list already.

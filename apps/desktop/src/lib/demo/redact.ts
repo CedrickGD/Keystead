@@ -49,6 +49,9 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
         }
       : null,
     identity: item.identity ? { ...item.identity } : null,
+    apiKey: item.apiKey
+      ? { key: "", hasKey: item.apiKey.key.trim() !== "", keyId: item.apiKey.keyId, url: item.apiKey.url, expires: item.apiKey.expires }
+      : null,
     fields: item.fields.map((f) => ({
       name: f.name,
       value: f.kind === "hidden" ? "" : f.value,
@@ -65,7 +68,7 @@ export function redactItem(item: VaultItem, attachments: AttachmentListEntry[] =
 
 /** Parses the `field` argument like serde does (`invalid_input:field` otherwise). */
 export function parseSecretField(value: unknown): SecretField | null {
-  if (value === "password" || value === "totp" || value === "totpCode" || value === "cardNumber" || value === "cardCode" || value === "notes") {
+  if (value === "password" || value === "totp" || value === "totpCode" || value === "cardNumber" || value === "cardCode" || value === "apiKey" || value === "notes") {
     return value;
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -87,6 +90,7 @@ export function storedSecret(item: VaultItem, field: Exclude<SecretField, "totpC
   if (field === "totp") return item.login?.totp ?? null;
   if (field === "cardNumber") return item.card?.number ?? null;
   if (field === "cardCode") return item.card?.code ?? null;
+  if (field === "apiKey") return item.apiKey?.key ?? null;
   if (field === "notes") return item.notes;
   if ("custom" in field) return item.fields[field.custom]?.value ?? null;
   return item.passwordHistory[field.history]?.password ?? null;

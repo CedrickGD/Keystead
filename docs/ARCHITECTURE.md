@@ -2395,6 +2395,11 @@ files, settings, plain-text exports) share this.
 ```rust
 pub mod error;    // pub enum Error { Io, Json, WrongPassword, Corrupt(String), Conflict, KeyChanged, Rollback, NotFound(String), InvalidInput(String), Unsupported(String) }  pub type Result<T>
 pub mod model;    // see crates/keystead-core/src/model.rs (the data contract); VaultItem.tags = free user tags, normalised and limited by the core (see "Tags")
+                  // ItemType "apiKey" (API-Schlüssel): VaultItem.apiKey = ApiKeyData { key (secret), keyId, url, expires "YYYY-MM-DD" | "" };
+                  // save_item trims all four and refuses another expiry format (invalid_input:api_key_expires). Builds older than
+                  // the 2026-12-16 beta cannot read a vault that holds one (unknown item type). CSV / Bitwarden JSON export an API key
+                  // as a secure note with the fields "API key" (hidden), "Key ID", "URL", "Expires" first; the Keystead file keeps it as is.
+                  // The extension and the Discord bot never see API keys (logins / logins and notes only).
 pub mod crypto;   // KdfParams, derive_key, seal/open (XChaCha20-Poly1305), random bytes
 pub mod format;   // VaultFile (serde of the JSON above), read/write atomic
 pub mod paths;    // data_dir(), vaults_dir(), settings_path(), legacy_dir(), is_portable(), set_data_dir_override()/data_dir_override() (mobile)
@@ -2854,6 +2859,8 @@ incoming secrets in memory until it is committed or dropped (wiped on drop,
   * secure note: (normalised name, note text with `\r\n` → `\n` and
     surrounding whitespace ignored) → duplicate; same name with another text
     is a new item.
+  * API key: the key itself (trimmed) → duplicate; API keys without a key
+    are always new; they never conflict.
   * Items of different types never match. An item equal to an earlier item
     of the same file is a duplicate of that one (`existingId` empty,
     `existingName` = the earlier item's name).
@@ -3366,7 +3373,9 @@ item; copying never sends it there.
   `VaultItem`, so the editor neither sees nor sends them – see
   "Attachments"); `notes` is `""` for a secure note (type `note`) – its
   text is a secret, revealed and copied with the `SecretField` `"notes"` –
-  and every entry has `hasNotes` (notes not blank). Not
+  and every entry has `hasNotes` (notes not blank); `apiKey` (type
+  `apiKey`, else `null`) is `{ key: "", hasKey, keyId, url, expires }` –
+  the key itself only through the `SecretField` `"apiKey"`. Not
   secret, so unchanged: name, folder, favourite, notes of the other item
   types (still copied as sensitive), tags, attachment names (personal like notes, wiped
   with them), username, websites, cardholder, brand, expiry,
@@ -3376,7 +3385,8 @@ item; copying never sends it there.
   of a secure note is not supported – the first four never were (`UnlockedVault::search` has the same fields).
 * **`SecretField`** (JSON, serde externally tagged): `"password"`, `"totp"`
   (the stored key), `"totpCode"` (the current code), `"cardNumber"`,
-  `"cardCode"`, `"notes"` (the item's notes – the text of a secure note),
+  `"cardCode"`, `"apiKey"` (the key of an API key item), `"notes"` (the
+  item's notes – the text of a secure note),
   `{ "custom": i }` (`fields[i]`), `{ "history": i }`
   (`passwordHistory[i]`, newest first). Anything else → `invalid_input:field`.
 * **Commands** (all take `pageVaultId`; another open vault or none →

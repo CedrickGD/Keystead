@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Braces,
   Check,
   ExternalLink,
   CreditCard,
@@ -167,6 +168,7 @@ export function Sidebar({
     { type: "card", label: t("type.card.plural"), icon: <CreditCard /> },
     { type: "identity", label: t("type.identity.plural"), icon: <IdCard /> },
     { type: "note", label: t("type.note.plural"), icon: <StickyNote /> },
+    { type: "apiKey", label: t("type.apiKey.plural"), icon: <Braces /> },
   ];
 
   return (

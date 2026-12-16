@@ -59,6 +59,7 @@ export function newItem(type: ItemType, folderId: string | null): VaultItem {
     login: type === "login" ? { username: "", password: "", uris: [{ uri: "", match: "domain" }], totp: "", passwordRevisedAt: null } : null,
     card: type === "card" ? emptyCard() : null,
     identity: type === "identity" ? emptyIdentity() : null,
+    apiKey: type === "apiKey" ? { key: "", keyId: "", url: "", expires: "" } : null,
     fields: [],
     passwordHistory: [],
     createdAt: 0,
@@ -106,6 +107,8 @@ export function itemSubtitle(item: ItemListEntry): string {
     }
     case "identity":
       return identityFullName(item.identity) || item.identity?.email || "";
+    case "apiKey":
+      return item.apiKey?.keyId || hostOf(item.apiKey?.url ?? "") || "";
     case "note":
       return "";
   }
@@ -132,7 +135,8 @@ export function searchTerms(query: string): string[] {
 
 /**
  * Mirrors `UnlockedVault::search` in keystead-core: matches name, username,
- * URIs, notes, tags and card brand (plus identity name / e-mail); every term
+ * URIs, notes, tags and card brand (plus identity name / e-mail, API key id
+ * and URL); every term
  * must match somewhere. Only non-secret fields: the list holds no passwords,
  * TOTP keys, card numbers or hidden field values (searching by them was never
  * supported).
@@ -152,6 +156,8 @@ export function matchesSearch(item: ItemListEntry, terms: string[]): boolean {
     item.card?.brand ?? "",
     item.identity ? identityFullName(item.identity) : "",
     item.identity?.email ?? "",
+    item.apiKey?.keyId ?? "",
+    item.apiKey?.url ?? "",
   ]
     .join("\n")
     .toLowerCase();

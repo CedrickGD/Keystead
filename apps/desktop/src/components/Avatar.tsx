@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CreditCard, IdCard, StickyNote } from "lucide-react";
+import { Braces, CreditCard, IdCard, StickyNote } from "lucide-react";
 import type { ItemType } from "../lib/types";
 import { avatarHue, avatarLetter } from "../lib/utils";
 import { useSiteIcon } from "../state/icons";
@@ -9,13 +9,14 @@ const TYPE_ICON: Partial<Record<ItemType, typeof CreditCard>> = {
   card: CreditCard,
   identity: IdCard,
   note: StickyNote,
+  apiKey: Braces,
 };
 
 /**
  * Item avatar. Logins show their website's icon once the app has loaded it
  * (`site` = the item's icon host, see `lib/icons.ts`), otherwise a softly
  * tinted letter tile (the site's initial) – also while the icon is missing
- * or cannot be decoded. Cards, identities and notes get a neutral tile with
+ * or cannot be decoded. Cards, identities, notes and API keys get a neutral tile with
  * their type icon, so the list reads at a glance without extra badges.
  */
 export function Avatar({

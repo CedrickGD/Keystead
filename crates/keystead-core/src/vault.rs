@@ -180,6 +180,11 @@ pub(crate) fn wipe_item(item: &mut VaultItem) {
             s.zeroize();
         }
     }
+    if let Some(a) = item.api_key.as_mut() {
+        a.key.zeroize();
+        a.key_id.zeroize();
+        a.url.zeroize();
+    }
     for f in &mut item.fields {
         f.name.zeroize();
         f.value.zeroize();
@@ -252,6 +257,47 @@ fn normalize_sso(item: &mut VaultItem) {
             login.sso = None;
         }
     }
+}
+
+/// Trims the parts of an API key (a pasted key often brings a line break)
+/// and checks the expiry date: empty or "YYYY-MM-DD"
+/// (`invalid_input:api_key_expires` otherwise).
+fn normalize_api_key(item: &mut VaultItem) -> Result<()> {
+    let Some(api) = item.api_key.as_mut() else {
+        return Ok(());
+    };
+    for field in [
+        &mut api.key,
+        &mut api.key_id,
+        &mut api.url,
+        &mut api.expires,
+    ] {
+        let trimmed = field.trim();
+        if trimmed.len() != field.len() {
+            let mut owned = trimmed.to_owned();
+            std::mem::swap(field, &mut owned);
+            owned.zeroize();
+        }
+    }
+    if !api.expires.is_empty() && !is_iso_date(&api.expires) {
+        return Err(Error::invalid("api_key_expires"));
+    }
+    Ok(())
+}
+
+/// A plausible "YYYY-MM-DD" date (month 1–12, day 1–31).
+pub fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if !(digits(0..4) && digits(5..7) && digits(8..10)) {
+        return false;
+    }
+    let month: u8 = s[5..7].parse().unwrap_or(0);
+    let day: u8 = s[8..10].parse().unwrap_or(0);
+    (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
 pub(crate) fn normalize_tags(tags: Vec<String>) -> Result<Vec<String>> {
@@ -443,6 +489,7 @@ impl UnlockedVault {
         item.tags = normalize_tags(std::mem::take(&mut item.tags))?;
         item.normalize();
         normalize_sso(&mut item);
+        normalize_api_key(&mut item)?;
         let now = now_ms();
         self.mutate(move |data| Ok(store_item(data, item, now)))
     }
@@ -1697,6 +1744,10 @@ fn matches_terms(item: &VaultItem, terms: &[String]) -> bool {
     }
     if let Some(c) = &item.card {
         haystack.push(c.brand.to_lowercase());
+    }
+    if let Some(a) = &item.api_key {
+        haystack.push(a.key_id.to_lowercase());
+        haystack.push(a.url.to_lowercase());
     }
     terms
         .iter()

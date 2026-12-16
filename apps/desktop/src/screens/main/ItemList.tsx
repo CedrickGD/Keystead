@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowUpDown,
+  Braces,
   ChevronDown,
   CreditCard,
   IdCard,
@@ -32,13 +33,14 @@ export const TYPE_ICONS: Record<ItemType, ReactNode> = {
   card: <CreditCard />,
   identity: <IdCard />,
   note: <StickyNote />,
+  apiKey: <Braces />,
 };
 
 export function NewItemButton({ onNew, compact }: { onNew: (type: ItemType) => void; compact?: boolean }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
-  const types: ItemType[] = ["login", "card", "identity", "note"];
+  const types: ItemType[] = ["login", "card", "identity", "note", "apiKey"];
   return (
     <div className="popover-anchor">
       <button

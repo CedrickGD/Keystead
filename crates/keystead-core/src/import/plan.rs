@@ -17,9 +17,10 @@
 //! * identity: first name, last name and e-mail (case-insensitive), or the
 //!   normalised name if all three are empty;
 //! * secure note: normalised name and the note text (line endings and
-//!   surrounding whitespace ignored).
+//!   surrounding whitespace ignored);
+//! * API key: the key itself, trimmed (API keys without one are always new).
 //!
-//! Cards, identities and notes with the same key are duplicates; they never
+//! Cards, identities, notes and API keys with the same key are duplicates; they never
 //! conflict. Several rows of a file that conflict with the same login form
 //! one conflict (the row changed most recently according to the file, else
 //! the last one; the others count as duplicates within the file). Keys are
@@ -590,6 +591,14 @@ fn dedup_key(item: &VaultItem) -> Option<DedupKey> {
                     put(&mut h, p);
                 }
             }
+        }
+        ItemType::ApiKey => {
+            let key = item.api_key.as_ref()?.key.trim();
+            if key.is_empty() {
+                return None;
+            }
+            put(&mut h, "apikey");
+            put(&mut h, key);
         }
         ItemType::Note => {
             let notes = Zeroizing::new(item.notes.replace("\r\n", "\n"));

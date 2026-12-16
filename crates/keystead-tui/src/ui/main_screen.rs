@@ -36,6 +36,7 @@ pub(crate) fn type_letter(lang: Lang, t: ItemType) -> &'static str {
         ItemType::Card => M::LetterCard,
         ItemType::Identity => M::LetterIdentity,
         ItemType::Note => M::LetterNote,
+        ItemType::ApiKey => M::LetterApiKey,
     })
 }
 
@@ -45,6 +46,7 @@ pub(crate) fn type_name(lang: Lang, t: ItemType) -> &'static str {
         ItemType::Card => M::TypeCard,
         ItemType::Identity => M::TypeIdentity,
         ItemType::Note => M::TypeNote,
+        ItemType::ApiKey => M::TypeApiKey,
     })
 }
 
@@ -266,6 +268,13 @@ fn detail_lines(app: &App, item: &VaultItem, width: usize) -> Vec<Line<'static>>
             M::FieldUpdated,
         ],
         ItemType::Note => &[M::FieldUpdated],
+        ItemType::ApiKey => &[
+            M::FieldApiKey,
+            M::FieldKeyId,
+            M::FieldApiUrl,
+            M::FieldExpiry,
+            M::FieldUpdated,
+        ],
     };
     let custom_w = item
         .fields
@@ -418,6 +427,14 @@ fn detail_lines(app: &App, item: &VaultItem, width: usize) -> Vec<Line<'static>>
                     b.row(label, part, Style::new());
                 }
                 b.row(lang.t(M::FieldUsername), &id.username, Style::new());
+            }
+        }
+        ItemType::ApiKey => {
+            if let Some(api) = &item.api_key {
+                b.secret(lang.t(M::FieldApiKey), &api.key, mask());
+                b.row(lang.t(M::FieldKeyId), &api.key_id, bold());
+                b.row(lang.t(M::FieldApiUrl), &api.url, Style::new());
+                b.row(lang.t(M::FieldExpiry), &api.expires, Style::new());
             }
         }
         ItemType::Note => {}

@@ -3,6 +3,7 @@
 // security report has something to show.
 
 import type {
+  ApiKeyData,
   CardData,
   CustomField,
   Folder,
@@ -82,6 +83,10 @@ function identity(now: number, b: Base & { identity: Partial<IdentityData> }): V
     username: "",
   };
   return { ...base(now, b), type: "identity", login: null, card: null, identity: { ...empty, ...b.identity } };
+}
+
+function apiKey(now: number, b: Base & { apiKey: ApiKeyData }): VaultItem {
+  return { ...base(now, b), type: "apiKey", login: null, card: null, identity: null, apiKey: b.apiKey };
 }
 
 function note(now: number, b: Base): VaultItem {
@@ -248,6 +253,15 @@ export function privateVault(now: number): SampleVault {
     note(now, {
       id: "p-note-licenses", name: "Software-Lizenzen", created: 520, updated: 15,
       notes: "Office 2021 Home: XXXXX-7HQ2K-…\nAffinity Photo: AP2-4471-0099\nWindows 11 Pro: an Gerät gebunden",
+    }),
+    apiKey(now, {
+      id: "p-api-openai", name: "OpenAI", created: 60, updated: 12, tags: ["Arbeit"],
+      notes: "Projekt „Kundenservice-Bot“, Limit 50 $/Monat",
+      apiKey: { key: "sk-proj-9Xc2Lq7RtV4mN8bZ1wE5yH3uJ6kP0sDf", keyId: "proj_Kd82mQ", url: "https://platform.openai.com/api-keys", expires: "" },
+    }),
+    apiKey(now, {
+      id: "p-api-aws", name: "AWS Backup-Benutzer", created: 400, updated: 400,
+      apiKey: { key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", keyId: "AKIAIOSFODNN7EXAMPLE", url: "https://console.aws.amazon.com/iam", expires: "2026-06-30" },
     }),
     note(now, {
       id: "p-note-wifi", name: "WLAN für Gäste", folderId: null, created: 120, tags: ["Familie"],

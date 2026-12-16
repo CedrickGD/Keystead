@@ -2,9 +2,9 @@
 //! in docs/ARCHITECTURE.md).
 //!
 //! `list_items` and `save_item` answer redacted [`ItemListEntry`]s: no
-//! password, TOTP key, card number/code, hidden custom field value, old
-//! password or text of a secure note – only flags saying whether there is
-//! one. A secret leaves the
+//! password, TOTP key, card number/code, API key, hidden custom field
+//! value, old password or text of a secure note – only flags saying
+//! whether there is one. A secret leaves the
 //! backend only when the user asks for it: `reveal_secret` (one value, for
 //! an eye toggle) and `get_item_for_edit` (the full item, for the editor).
 //! `copy_secret_field` copies a secret without sending it to the webview,
@@ -64,6 +64,7 @@ pub struct ItemListEntry {
     pub login: Option<LoginListData>,
     pub card: Option<CardListData>,
     pub identity: Option<IdentityData>,
+    pub api_key: Option<ApiKeyListData>,
     pub fields: Vec<FieldListEntry>,
     pub password_history: Vec<HistoryListEntry>,
     /// The item's attachments, oldest first.
@@ -121,6 +122,17 @@ pub struct CardListData {
     pub exp_year: String,
     pub code: Redacted,
     pub has_code: bool,
+}
+
+/// An API key without the key itself (key id, URL and expiry are no secrets).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiKeyListData {
+    pub key: Redacted,
+    pub has_key: bool,
+    pub key_id: String,
+    pub url: String,
+    pub expires: String,
 }
 
 /// A custom field; the value of a `hidden` one is `""`.
@@ -205,6 +217,13 @@ impl ItemListEntry {
                 has_code: !c.code.is_empty(),
             }),
             identity: item.identity.clone(),
+            api_key: item.api_key.as_ref().map(|a| ApiKeyListData {
+                key: Redacted,
+                has_key: !a.key.trim().is_empty(),
+                key_id: a.key_id.clone(),
+                url: a.url.clone(),
+                expires: a.expires.clone(),
+            }),
             fields: item
                 .fields
                 .iter()
@@ -287,6 +306,10 @@ impl Wipe for ItemListEntry {
                 s.zeroize();
             }
         }
+        if let Some(a) = self.api_key.as_mut() {
+            a.key_id.zeroize();
+            a.url.zeroize();
+        }
         for f in &mut self.fields {
             f.name.zeroize();
             f.value.zeroize();
@@ -326,8 +349,8 @@ pub fn item_entry(vault: &UnlockedVault, item_id: &str) -> keystead_core::Result
 
 /// Which secret of an item `reveal_secret` / `copy_secret_field` mean. JSON:
 /// `"password"`, `"totp"` (the stored key), `"totpCode"` (the current code),
-/// `"cardNumber"`, `"cardCode"`, `"notes"` (the item's notes, the text of
-/// a secure note), `{ "custom": i }` (`fields[i]`), `{ "history": i }`
+/// `"cardNumber"`, `"cardCode"`, `"apiKey"`, `"notes"` (the item's notes,
+/// the text of a secure note), `{ "custom": i }` (`fields[i]`), `{ "history": i }`
 /// (`passwordHistory[i]`, newest first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -337,6 +360,7 @@ pub enum SecretField {
     TotpCode,
     CardNumber,
     CardCode,
+    ApiKey,
     Notes,
     Custom(usize),
     History(usize),
@@ -372,6 +396,7 @@ fn secret_of(item: &VaultItem, field: SecretField) -> AppResult<Zeroizing<String
         }
         SecretField::CardNumber => item.card.as_ref().map(|c| c.number.as_str()),
         SecretField::CardCode => item.card.as_ref().map(|c| c.code.as_str()),
+        SecretField::ApiKey => item.api_key.as_ref().map(|a| a.key.as_str()),
         SecretField::Notes => Some(item.notes.as_str()),
         SecretField::Custom(i) => item.fields.get(i).map(|f| f.value.as_str()),
         SecretField::History(i) => item.password_history.get(i).map(|h| h.password.as_str()),
@@ -573,6 +598,7 @@ mod tests {
         "note-card-code",
         "12345",
         "secure note text",
+        "sk-live-secret-9",
     ];
 
     struct Ids {
@@ -581,6 +607,7 @@ mod tests {
         short_card: String,
         identity: String,
         note: String,
+        api: String,
         trashed: String,
     }
 
@@ -674,6 +701,15 @@ mod tests {
         note.notes = "secure note text".into();
         let note = save(c, note);
 
+        let mut api = VaultItem::new(ItemType::ApiKey, "OpenAI");
+        api.api_key = Some(keystead_core::model::ApiKeyData {
+            key: "sk-live-secret-9".into(),
+            key_id: "proj_42".into(),
+            url: "https://platform.openai.com".into(),
+            expires: "2027-01-31".into(),
+        });
+        let api = save(c, api);
+
         let mut trashed = VaultItem::new(ItemType::Login, "Old");
         trashed.login.as_mut().unwrap().password = "trash-pass-77".into();
         let trashed = save(c, trashed);
@@ -685,6 +721,7 @@ mod tests {
             short_card: short_card.id,
             identity: identity.id,
             note: note.id,
+            api: api.id,
             trashed: trashed.id,
         }
     }
@@ -699,7 +736,7 @@ mod tests {
         let c = core_with_open_vault(dir.path(), Settings::default());
         let ids = fill(&c);
         let entries = c.read(list_entries).unwrap();
-        assert_eq!(entries.len(), 6, "trash included");
+        assert_eq!(entries.len(), 7, "trash included");
         let json = serde_json::to_string(&Wiped(entries.clone())).unwrap();
         for secret in SECRETS {
             assert!(!json.contains(secret), "{secret} in {json}");
@@ -721,6 +758,9 @@ mod tests {
             "Alice Doe",
             "alice@example.com",
             "Kontoauszug.pdf",
+            "proj_42",
+            "platform.openai.com",
+            "2027-01-31",
         ] {
             assert!(json.contains(kept), "{kept} missing in {json}");
         }
@@ -750,6 +790,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "apiKey",
                 "attachments",
                 "card",
                 "createdAt",
@@ -813,6 +854,12 @@ mod tests {
         let short = entry(&entries, &ids.short_card).card.clone().unwrap();
         assert_eq!(short.number, "••••");
         assert!(short.has_number && short.has_code);
+        let api = serde_json::to_value(entry(&entries, &ids.api)).unwrap();
+        assert_eq!(api["type"], "apiKey");
+        assert_eq!(api["apiKey"]["key"], "");
+        assert_eq!(api["apiKey"]["hasKey"], true);
+        assert_eq!(api["apiKey"]["keyId"], "proj_42");
+        assert_eq!(card["apiKey"], Value::Null);
 
         let trashed = entry(&entries, &ids.trashed);
         assert!(trashed.deleted_at.is_some());
@@ -892,6 +939,7 @@ mod tests {
         assert_eq!(p("totpCode".into()).unwrap(), SecretField::TotpCode);
         assert_eq!(p("cardNumber".into()).unwrap(), SecretField::CardNumber);
         assert_eq!(p("cardCode".into()).unwrap(), SecretField::CardCode);
+        assert_eq!(p("apiKey".into()).unwrap(), SecretField::ApiKey);
         assert_eq!(p("notes".into()).unwrap(), SecretField::Notes);
         assert_eq!(
             p(serde_json::json!({ "custom": 2 })).unwrap(),
@@ -948,6 +996,10 @@ mod tests {
         );
         assert_eq!(r(&ids.card, SecretField::CardCode).unwrap(), "9876");
         assert_eq!(
+            r(&ids.api, SecretField::ApiKey).unwrap(),
+            "sk-live-secret-9"
+        );
+        assert_eq!(
             r(&ids.note, SecretField::Notes).unwrap(),
             "secure note text"
         );
@@ -965,6 +1017,8 @@ mod tests {
             (ids.login.as_str(), SecretField::History(1)),
             (ids.card.as_str(), SecretField::Password),
             (ids.card.as_str(), SecretField::TotpCode),
+            (ids.login.as_str(), SecretField::ApiKey),
+            (ids.api.as_str(), SecretField::Password),
             (ids.trashed.as_str(), SecretField::TotpCode),
             (ids.identity.as_str(), SecretField::Totp),
             (ids.note.as_str(), SecretField::History(0)),

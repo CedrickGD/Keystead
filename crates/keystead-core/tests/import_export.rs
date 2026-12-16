@@ -13,8 +13,8 @@ use keystead_core::import::{
     legacy_scan_dir,
 };
 use keystead_core::model::{
-    CardData, CustomField, FieldKind, Folder, GeneratedPassword, IdentityData, ItemType, LoginData,
-    LoginUri, PasswordHistoryEntry, UriMatch, VaultData, VaultItem,
+    ApiKeyData, CardData, CustomField, FieldKind, Folder, GeneratedPassword, IdentityData,
+    ItemType, LoginData, LoginUri, PasswordHistoryEntry, UriMatch, VaultData, VaultItem,
 };
 use keystead_core::{Error, KdfParams, VaultStore};
 use serde_json::{json, Value};
@@ -577,6 +577,7 @@ fn sample_data() -> VaultData {
         deleted_at: None,
         card: None,
         identity: None,
+        api_key: None,
     };
     let note = VaultItem {
         id: "item-2".into(),
@@ -1088,4 +1089,46 @@ fn encrypted_export_default_params() {
         .unwrap();
     let report = import_into(&mut vault, "keystead", &path, Some("pw")).unwrap();
     assert_eq!(report.imported, 4);
+}
+
+/// API keys travel as they are in the Keystead file and as secure notes
+/// with the key in a hidden "API key" field in CSV and Bitwarden JSON.
+#[test]
+fn api_key_export() {
+    let mut item = VaultItem::new(ItemType::ApiKey, "OpenAI");
+    item.id = "api-1".into();
+    item.api_key = Some(ApiKeyData {
+        key: "sk-test-123".into(),
+        key_id: "proj_42".into(),
+        url: "https://platform.openai.com".into(),
+        expires: String::new(),
+    });
+    item.fields.push(CustomField {
+        name: "Env".into(),
+        value: "OPENAI_API_KEY".into(),
+        kind: FieldKind::Text,
+    });
+    let data = VaultData {
+        items: vec![item.clone()],
+        ..Default::default()
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keys.keystead");
+    export_encrypted_with_params(&data, &path, "pw", KdfParams::insecure_for_tests()).unwrap();
+    let (items, _) = import_keystead_export(&path, "pw").unwrap();
+    assert_eq!(items, vec![item]);
+
+    let json = export_bitwarden_json(&data);
+    let (items, _, _) = import_bitwarden_json(&json).unwrap();
+    assert_eq!(items[0].item_type, ItemType::Note);
+    let names: Vec<_> = items[0].fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["API key", "Key ID", "URL", "Env"]);
+    assert_eq!(items[0].fields[0].kind, FieldKind::Hidden);
+    assert_eq!(field(&items[0], "API key"), Some("sk-test-123"));
+
+    let csv = export_csv(&data);
+    let (items, _, _) = import_csv(&csv).unwrap();
+    assert_eq!(items[0].item_type, ItemType::Note);
+    assert_eq!(field(&items[0], "API key"), Some("sk-test-123"));
 }

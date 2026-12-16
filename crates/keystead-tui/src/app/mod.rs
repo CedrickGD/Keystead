@@ -132,23 +132,35 @@ pub(crate) fn username_of(item: &VaultItem) -> String {
             .card
             .as_ref()
             .map_or_else(String::new, |c| c.cardholder_name.clone()),
+        ItemType::ApiKey => item
+            .api_key
+            .as_ref()
+            .map_or_else(String::new, |a| a.key_id.clone()),
         ItemType::Note => String::new(),
     }
 }
 
-/// Secret copied with `p`: login password or card number.
+/// Secret copied with `p`: login password, card number or API key.
 pub(crate) fn password_of(item: &VaultItem) -> String {
     match item.item_type {
         ItemType::Card => item
             .card
             .as_ref()
             .map_or_else(String::new, |c| c.number.clone()),
+        ItemType::ApiKey => item
+            .api_key
+            .as_ref()
+            .map_or_else(String::new, |a| a.key.clone()),
         _ => item.password().to_owned(),
     }
 }
 
-/// First non-empty website of a login.
+/// First non-empty website of a login, the URL of an API key.
 pub(crate) fn first_url(item: &VaultItem) -> Option<String> {
+    if let Some(api) = &item.api_key {
+        let url = api.url.trim();
+        return (!url.is_empty()).then(|| url.to_owned());
+    }
     item.login.as_ref().and_then(|l| {
         l.uris
             .iter()

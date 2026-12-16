@@ -35,6 +35,10 @@ pub enum FieldKey {
     State,
     Country,
     IdUsername,
+    ApiKey,
+    KeyId,
+    ApiUrl,
+    Expires,
     Notes,
 }
 
@@ -64,13 +68,17 @@ impl FieldKey {
             FieldKey::City => M::FieldCity,
             FieldKey::State => M::FieldState,
             FieldKey::Country => M::FieldCountry,
+            FieldKey::ApiKey => M::FieldApiKey,
+            FieldKey::KeyId => M::FieldKeyId,
+            FieldKey::ApiUrl => M::FieldApiUrl,
+            FieldKey::Expires => M::FieldApiExpires,
             FieldKey::Notes => M::FieldNotes,
         }
     }
 
     /// Masked unless revealed with Ctrl+R.
     pub fn is_secret(self) -> bool {
-        matches!(self, FieldKey::Password | FieldKey::Code)
+        matches!(self, FieldKey::Password | FieldKey::Code | FieldKey::ApiKey)
     }
 }
 
@@ -128,6 +136,9 @@ fn wipe_item(item: &mut VaultItem) {
         c.number.zeroize();
         c.code.zeroize();
     }
+    if let Some(a) = item.api_key.as_mut() {
+        a.key.zeroize();
+    }
     for h in &mut item.password_history {
         h.password.zeroize();
     }
@@ -148,6 +159,7 @@ fn keys_for(item_type: ItemType) -> &'static [FieldKey] {
             PostalCode, City, State, Country, IdUsername, Notes,
         ],
         ItemType::Note => &[Name, Notes],
+        ItemType::ApiKey => &[Name, ApiKey, KeyId, ApiUrl, Expires, Notes],
     }
 }
 
@@ -155,6 +167,7 @@ fn initial_value(item: &VaultItem, key: FieldKey) -> String {
     let login = item.login.as_ref();
     let card = item.card.as_ref();
     let id = item.identity.as_ref();
+    let api = item.api_key.as_ref();
     let s = match key {
         FieldKey::Name => Some(&item.name),
         FieldKey::Notes => Some(&item.notes),
@@ -181,6 +194,10 @@ fn initial_value(item: &VaultItem, key: FieldKey) -> String {
         FieldKey::State => id.map(|i| &i.state),
         FieldKey::Country => id.map(|i| &i.country),
         FieldKey::IdUsername => id.map(|i| &i.username),
+        FieldKey::ApiKey => api.map(|a| &a.key),
+        FieldKey::KeyId => api.map(|a| &a.key_id),
+        FieldKey::ApiUrl => api.map(|a| &a.url),
+        FieldKey::Expires => api.map(|a| &a.expires),
     };
     s.cloned().unwrap_or_default()
 }
@@ -345,6 +362,16 @@ impl ItemForm {
                 id.state = trimmed(FieldKey::State);
                 id.country = trimmed(FieldKey::Country);
                 id.username = trimmed(FieldKey::IdUsername);
+            }
+            ItemType::ApiKey => {
+                let api = item.api_key.get_or_insert_with(Default::default);
+                api.key = trimmed(FieldKey::ApiKey);
+                api.key_id = trimmed(FieldKey::KeyId);
+                api.url = trimmed(FieldKey::ApiUrl);
+                api.expires = trimmed(FieldKey::Expires);
+                if !api.expires.is_empty() && !keystead_core::vault::is_iso_date(&api.expires) {
+                    return Err((FieldKey::Expires, lang.t(M::InvalidDate).to_owned()));
+                }
             }
             ItemType::Note => {}
         }

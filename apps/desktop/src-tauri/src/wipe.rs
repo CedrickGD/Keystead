@@ -63,6 +63,11 @@ impl Wipe for VaultItem {
                 s.zeroize();
             }
         }
+        if let Some(a) = self.api_key.as_mut() {
+            for s in [&mut a.key, &mut a.key_id, &mut a.url, &mut a.expires] {
+                s.zeroize();
+            }
+        }
         for f in &mut self.fields {
             f.name.zeroize();
             f.value.zeroize();
@@ -104,7 +109,8 @@ impl<T: Wipe> Drop for Wiped<T> {
 #[cfg(test)]
 mod tests {
     use keystead_core::model::{
-        CardData, CustomField, IdentityData, ItemType, LoginData, LoginUri, PasswordHistoryEntry,
+        ApiKeyData, CardData, CustomField, IdentityData, ItemType, LoginData, LoginUri,
+        PasswordHistoryEntry,
     };
 
     use super::*;
@@ -135,6 +141,11 @@ mod tests {
             identity: Some(IdentityData {
                 last_name: "Doe".into(),
                 ..IdentityData::default()
+            }),
+            api_key: Some(ApiKeyData {
+                key: "sk-secret-77".into(),
+                key_id: "proj_42".into(),
+                ..ApiKeyData::default()
             }),
             fields: vec![CustomField {
                 name: "PIN".into(),
@@ -172,6 +183,8 @@ mod tests {
             "Doe",
             "9876",
             "old-pass",
+            "sk-secret-77",
+            "proj_42",
         ] {
             assert!(!json.contains(secret), "{secret} survived: {json}");
         }

@@ -67,16 +67,22 @@ messages! {
     TypeCard => "Karte", "Card";
     TypeIdentity => "Identität", "Identity";
     TypeNote => "Sichere Notiz", "Secure note";
+    TypeApiKey => "API-Schlüssel", "API key";
     LetterLogin => "L", "L";
     LetterCard => "K", "C";
     LetterIdentity => "I", "I";
     LetterNote => "N", "N";
+    LetterApiKey => "A", "A";
     // ---- fields -----------------------------------------------------------
     FieldName => "Name", "Name";
     FieldUsername => "Benutzername", "Username";
     FieldPassword => "Passwort", "Password";
     FieldTotp => "Einmalcode", "One-time code";
     FieldTotpKey => "2FA-Schlüssel", "2FA key";
+    FieldApiKey => "Schlüssel", "Key";
+    FieldKeyId => "Schlüssel-ID", "Key ID";
+    FieldApiUrl => "URL", "URL";
+    FieldApiExpires => "Läuft ab (JJJJ-MM-TT)", "Expires (YYYY-MM-DD)";
     FieldWebsite => "Website", "Website";
     FieldNotes => "Notizen", "Notes";
     FieldFolder => "Ordner", "Folder";
@@ -156,6 +162,7 @@ messages! {
     WhatPassword => "Passwort", "Password";
     WhatCode => "Code", "Code";
     WhatCardNumber => "Kartennummer", "Card number";
+    WhatApiKey => "API-Schlüssel", "API key";
     Copied => "{what} kopiert", "{what} copied";
     CopiedClears => "{what} kopiert – wird in {s} s aus der Zwischenablage gelöscht", "{what} copied – clipboard will be cleared in {s}s";
     NoUsername => "Dieses Element hat keinen Benutzernamen.", "This item has no username.";
@@ -212,6 +219,7 @@ messages! {
     DiscardChanges => "Ungespeicherte Änderungen verwerfen?", "Discard unsaved changes?";
     InvalidMonth => "Monat: bitte 1 bis 12 eingeben.", "Month: please enter 1 to 12.";
     InvalidYear => "Jahr: bitte vierstellig eingeben, z. B. 2028.", "Year: please enter four digits, e.g. 2028.";
+    InvalidDate => "Datum: bitte als JJJJ-MM-TT eingeben, z. B. 2028-01-31.", "Date: please enter YYYY-MM-DD, e.g. 2028-01-31.";
     TotpHint => "Base32-Schlüssel oder otpauth://-Link", "Base32 key or otpauth:// link";
     // ---- trash confirmation -------------------------------------------------
     ConfirmTrash => "„{name}“ in den Papierkorb verschieben?", "Move “{name}” to the trash?";

@@ -437,6 +437,7 @@ fn type_name(lang: Lang, t: ItemType) -> &'static str {
         ItemType::Card => M::TypeCard,
         ItemType::Identity => M::TypeIdentity,
         ItemType::Note => M::TypeNote,
+        ItemType::ApiKey => M::TypeApiKey,
     })
 }
 
@@ -551,10 +552,10 @@ fn cmd_get(
     let login = item.login.as_ref();
     let (value, label, secret): (Zeroizing<String>, M, bool) = match field {
         Field::Password => {
-            let label = if item.item_type == ItemType::Card {
-                M::WhatCardNumber
-            } else {
-                M::WhatPassword
+            let label = match item.item_type {
+                ItemType::Card => M::WhatCardNumber,
+                ItemType::ApiKey => M::WhatApiKey,
+                _ => M::WhatPassword,
             };
             (Zeroizing::new(password_of(item)), label, true)
         }

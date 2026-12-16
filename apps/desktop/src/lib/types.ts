@@ -1,7 +1,7 @@
 // Mirrors crates/keystead-core/src/model.rs and docs/ARCHITECTURE.md.
 // Keep both sides in sync.
 
-export type ItemType = "login" | "card" | "identity" | "note";
+export type ItemType = "login" | "card" | "identity" | "note" | "apiKey";
 export type UriMatch = "domain" | "host" | "startsWith" | "exact" | "never";
 export type FieldKind = "text" | "hidden" | "boolean";
 
@@ -57,6 +57,17 @@ export interface IdentityData {
   username: string;
 }
 
+/** An API key or access token (type "apiKey"). Only `key` is secret. */
+export interface ApiKeyData {
+  key: string;
+  /** Public part: key id, client id, access key id. */
+  keyId: string;
+  /** Console or API base URL, free text. */
+  url: string;
+  /** "YYYY-MM-DD", "" = none. */
+  expires: string;
+}
+
 export interface CustomField {
   name: string;
   value: string;
@@ -83,6 +94,8 @@ export interface VaultItem {
   login: LoginData | null;
   card: CardData | null;
   identity: IdentityData | null;
+  /** Missing in older payloads. */
+  apiKey?: ApiKeyData | null;
   fields: CustomField[];
   passwordHistory: PasswordHistoryEntry[];
   createdAt: number;
@@ -123,6 +136,16 @@ export interface CardListData {
   /** Always "". */
   code: "";
   hasCode: boolean;
+}
+
+/** An API key without the key itself. */
+export interface ApiKeyListData {
+  /** Always "". */
+  key: "";
+  hasKey: boolean;
+  keyId: string;
+  url: string;
+  expires: string;
 }
 
 export interface CustomFieldListEntry {
@@ -174,6 +197,7 @@ export interface ItemListEntry {
   login: LoginListData | null;
   card: CardListData | null;
   identity: IdentityData | null;
+  apiKey?: ApiKeyListData | null;
   fields: CustomFieldListEntry[];
   /** Newest first, like `VaultItem.passwordHistory`. */
   passwordHistory: PasswordHistoryListEntry[];
@@ -196,6 +220,7 @@ export type SecretField =
   | "totpCode"
   | "cardNumber"
   | "cardCode"
+  | "apiKey"
   | "notes"
   | { custom: number }
   | { history: number };

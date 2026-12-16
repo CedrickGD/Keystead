@@ -170,6 +170,9 @@ pub enum ItemType {
     Card,
     Identity,
     Note,
+    /// An API key or token of a service ("API-Schlüssel"), see [`ApiKeyData`].
+    #[serde(rename = "apiKey")]
+    ApiKey,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -199,6 +202,8 @@ pub struct VaultItem {
     pub card: Option<CardData>,
     /// Present (Some) iff `item_type == Identity`.
     pub identity: Option<IdentityData>,
+    /// Present (Some) iff `item_type == ApiKey`. Missing in older payloads → `None`.
+    pub api_key: Option<ApiKeyData>,
     pub fields: Vec<CustomField>,
     /// Previous passwords of a login, newest first, max 10. Maintained by the core.
     pub password_history: Vec<PasswordHistoryEntry>,
@@ -294,6 +299,22 @@ pub struct IdentityData {
     pub state: String,
     pub country: String,
     pub username: String,
+}
+
+/// An API key or access token ([`ItemType::ApiKey`]). Only `key` is secret.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ApiKeyData {
+    /// The key or token itself. Secret.
+    pub key: String,
+    /// Public part that belongs to the key, if any: key id, client id,
+    /// access key id ("AKIA…"). Not secret.
+    pub key_id: String,
+    /// Where the key is used or managed, e.g. the provider's console or the
+    /// API base URL. Free text.
+    pub url: String,
+    /// Expiry date "YYYY-MM-DD", empty = none / unknown.
+    pub expires: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -393,9 +414,10 @@ pub struct ItemSummary {
     #[serde(rename = "type")]
     pub item_type: ItemType,
     pub name: String,
-    /// Login username, card "•••• 1234", identity full name, empty for notes.
+    /// Login username, card "•••• 1234", identity full name, API key id,
+    /// empty for notes.
     pub subtitle: String,
-    /// First URI of a login (empty otherwise).
+    /// First URI of a login, URL of an API key (empty otherwise).
     pub uri: String,
     pub favorite: bool,
     pub has_totp: bool,
@@ -456,31 +478,36 @@ impl VaultItem {
         self.deleted_at.is_some()
     }
 
-    /// Makes `login`/`card`/`identity` match `item_type` (Some for the
+    /// Makes `login`/`card`/`identity`/`api_key` match `item_type` (Some for the
     /// matching one, None for the others) and drops the password history of
     /// non-login items.
     pub fn normalize(&mut self) {
+        if self.item_type != ItemType::Login {
+            self.login = None;
+        }
+        if self.item_type != ItemType::Card {
+            self.card = None;
+        }
+        if self.item_type != ItemType::Identity {
+            self.identity = None;
+        }
+        if self.item_type != ItemType::ApiKey {
+            self.api_key = None;
+        }
         match self.item_type {
             ItemType::Login => {
                 self.login.get_or_insert_with(LoginData::default);
-                self.card = None;
-                self.identity = None;
             }
             ItemType::Card => {
                 self.card.get_or_insert_with(CardData::default);
-                self.login = None;
-                self.identity = None;
             }
             ItemType::Identity => {
                 self.identity.get_or_insert_with(IdentityData::default);
-                self.login = None;
-                self.card = None;
             }
-            ItemType::Note => {
-                self.login = None;
-                self.card = None;
-                self.identity = None;
+            ItemType::ApiKey => {
+                self.api_key.get_or_insert_with(ApiKeyData::default);
             }
+            ItemType::Note => {}
         }
         if self.item_type != ItemType::Login {
             self.password_history.clear();
@@ -528,6 +555,14 @@ impl VaultItem {
                 String::new(),
                 false,
             ),
+            ItemType::ApiKey => {
+                let api = self.api_key.as_ref();
+                (
+                    api.map(|a| a.key_id.trim().to_owned()).unwrap_or_default(),
+                    api.map(|a| a.url.trim().to_owned()).unwrap_or_default(),
+                    false,
+                )
+            }
             ItemType::Note => (String::new(), String::new(), false),
         };
         ItemSummary {

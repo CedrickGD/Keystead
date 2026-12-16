@@ -3,7 +3,9 @@
 //! Bitwarden-compatible JSON. Trashed items and the generator history are
 //! never exported. Item tags travel only in the Keystead file (it carries
 //! the items as they are); the CSV and Bitwarden formats have no place for
-//! them and leave them out.
+//! them and leave them out. Neither has an API key type either: there an
+//! API key becomes a secure note whose first custom fields hold the key
+//! ("API key", hidden), "Key ID", "URL" and "Expires" ([`export_fields`]).
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -14,7 +16,7 @@ use zeroize::Zeroizing;
 use crate::crypto::{self, KdfParams};
 use crate::error::{Error, Result};
 use crate::format::{self, VaultFile};
-use crate::model::{FieldKind, ItemType, UriMatch, VaultData, VaultItem};
+use crate::model::{CustomField, FieldKind, ItemType, UriMatch, VaultData, VaultItem};
 use crate::util;
 
 /// Column layout of Bitwarden's CSV export.
@@ -78,6 +80,30 @@ pub fn export_encrypted_with_params(
     file.write_atomic(path, false)
 }
 
+/// The custom fields an item is exported with: for an API key its key,
+/// key id, URL and expiry (the non-empty ones) first, then its own fields.
+fn export_fields(item: &VaultItem) -> Cow<'_, [CustomField]> {
+    let Some(api) = item.api_key.as_ref() else {
+        return Cow::Borrowed(&item.fields);
+    };
+    let mut fields: Vec<CustomField> = [
+        ("API key", &api.key, FieldKind::Hidden),
+        ("Key ID", &api.key_id, FieldKind::Text),
+        ("URL", &api.url, FieldKind::Text),
+        ("Expires", &api.expires, FieldKind::Text),
+    ]
+    .into_iter()
+    .filter(|(_, value, _)| !value.is_empty())
+    .map(|(name, value, kind)| CustomField {
+        name: name.to_owned(),
+        value: value.clone(),
+        kind,
+    })
+    .collect();
+    fields.extend(item.fields.iter().cloned());
+    Cow::Owned(fields)
+}
+
 fn field_value(kind: FieldKind, value: &str) -> String {
     match kind {
         FieldKind::Boolean => {
@@ -129,8 +155,9 @@ pub(crate) fn csv_unescape(s: &str, formula_like: fn(&str) -> bool) -> &str {
     }
 }
 
-/// Bitwarden-style CSV of all logins and secure notes (cards and identities
-/// cannot be represented in this format and are left out).
+/// Bitwarden-style CSV of all logins, secure notes and API keys (as notes,
+/// see [`export_fields`]); cards and identities cannot be represented in
+/// this format and are left out.
 ///
 /// Values that a spreadsheet would evaluate as a formula get a leading `'`
 /// (the usual "CSV injection" defence): folder, name, notes, custom field
@@ -147,9 +174,10 @@ pub fn export_csv(data: &VaultData) -> String {
     for item in active_items(data) {
         let kind = match item.item_type {
             ItemType::Login => "login",
-            ItemType::Note => "note",
+            ItemType::Note | ItemType::ApiKey => "note",
             ItemType::Card | ItemType::Identity => continue,
         };
+        let item_fields = export_fields(item);
         let folder = item
             .folder_id
             .as_deref()
@@ -159,7 +187,7 @@ pub fn export_csv(data: &VaultData) -> String {
         // Each line starts with a field name: escaping the names covers the
         // start of the cell (and of every line).
         let fields = Zeroizing::new(
-            item.fields
+            item_fields
                 .iter()
                 .map(|f| {
                     format!(
@@ -238,12 +266,11 @@ fn bw_field_type(k: FieldKind) -> u8 {
 fn bw_item(item: &VaultItem) -> Value {
     let type_num = match item.item_type {
         ItemType::Login => 1,
-        ItemType::Note => 2,
+        ItemType::Note | ItemType::ApiKey => 2,
         ItemType::Card => 3,
         ItemType::Identity => 4,
     };
-    let fields: Vec<Value> = item
-        .fields
+    let fields: Vec<Value> = export_fields(item)
         .iter()
         .map(|f| {
             json!({
@@ -298,7 +325,7 @@ fn bw_item(item: &VaultItem) -> Value {
                 }),
             );
         }
-        ItemType::Note => {
+        ItemType::Note | ItemType::ApiKey => {
             obj.insert("secureNote".into(), json!({ "type": 0 }));
         }
         ItemType::Card => {

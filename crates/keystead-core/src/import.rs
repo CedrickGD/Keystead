@@ -1558,6 +1558,8 @@ fn bw_item(obj: &Map<String, Value>, out: &mut ParsedImport) {
                 }
             }
         }
+        // Bitwarden has no API key type (exported API keys arrive as notes).
+        ItemType::ApiKey => {}
         ItemType::Note => {
             if let Some(ssh) = obj.get("sshKey").and_then(Value::as_object) {
                 out.warn(format!("\"{label}\": SSH key imported as a secure note."));

@@ -1572,3 +1572,9 @@ mark {
   font-size: 12px;
   line-height: 1.45;
 }
+
+/* An API key past its expiry date (item view). */
+.api-expired {
+  color: var(--danger-text);
+  font-weight: 500;
+}

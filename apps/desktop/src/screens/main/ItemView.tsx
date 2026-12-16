@@ -436,6 +436,41 @@ function CardBody({ item }: { item: ItemListEntry }) {
   );
 }
 
+/** "2027-01-31" → milliseconds at local midnight (null for an empty/odd value). */
+function expiryMs(expires: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expires);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : null;
+}
+
+function ApiKeyBody({ item }: { item: ItemListEntry }) {
+  const { t, formatDate } = useT();
+  const api = item.apiKey;
+  if (!api) return null;
+  const href = api.url ? normalizeUrl(api.url) : null;
+  const expiry = expiryMs(api.expires);
+  // Expired once the day of the expiry date is over.
+  const expired = expiry !== null && expiry + 24 * 60 * 60 * 1000 <= Date.now();
+  return (
+    <Section title={t("item.apiKeyDetails")}>
+      {api.hasKey && <SecretFieldRow itemId={item.id} field="apiKey" revision={item.updatedAt} label={t("field.apiKey")} mono />}
+      {api.keyId && <FieldRow label={t("field.keyId")} value={api.keyId} mono copyLabel={t("field.keyId")} />}
+      {api.url && <FieldRow label={t("field.apiUrl")} value={api.url} href={href ?? undefined} copyLabel={t("field.apiUrl")} />}
+      {expiry !== null && (
+        <FieldRow
+          label={t("field.apiExpires")}
+          value={formatDate(expiry)}
+          display={
+            <span className={expired ? "api-expired" : undefined}>
+              {formatDate(expiry)}
+              {expired && ` · ${t("item.apiKeyExpired")}`}
+            </span>
+          }
+        />
+      )}
+    </Section>
+  );
+}
+
 function IdentityBody({ item }: { item: ItemListEntry }) {
   const { t } = useT();
   const id = item.identity;
@@ -692,6 +727,7 @@ export function ItemView({
         {item.type === "login" && <LoginBody item={item} items={items ?? []} onOpenItem={trashed ? undefined : onOpenItem} />}
         {item.type === "card" && <CardBody item={item} />}
         {item.type === "identity" && <IdentityBody item={item} />}
+        {item.type === "apiKey" && <ApiKeyBody item={item} />}
         <Notes item={item} />
         <CustomFields item={item} />
         <Attachments

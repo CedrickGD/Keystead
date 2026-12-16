@@ -913,6 +913,15 @@ function normalizeItem(input: VaultItem): VaultItem {
       title: "", firstName: "", lastName: "", email: "", phone: "", company: "", address1: "", address2: "",
       postalCode: "", city: "", state: "", country: "", username: "",
     };
+  if (item.type !== "apiKey") item.apiKey = null;
+  else {
+    const api = (item.apiKey ??= { key: "", keyId: "", url: "", expires: "" });
+    api.key = api.key.trim();
+    api.keyId = api.keyId.trim();
+    api.url = api.url.trim();
+    api.expires = api.expires.trim();
+    if (api.expires && !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(api.expires)) fail("invalid_input:api_key_expires");
+  }
   if (item.type !== "login") item.passwordHistory = [];
   // Like the core: only logins and notes reach the Discord bot; an empty SSO block is dropped.
   item.discord = (item.type === "login" || item.type === "note") && !!item.discord;
@@ -929,7 +938,7 @@ function normalizeItem(input: VaultItem): VaultItem {
 function saveItem(input: VaultItem): VaultItem {
   const vault = openVault();
   if (!input || typeof input !== "object") fail("invalid_input:item");
-  if (!["login", "card", "identity", "note"].includes(input.type)) fail("invalid_input:unknown item type");
+  if (!["login", "card", "identity", "note", "apiKey"].includes(input.type)) fail("invalid_input:unknown item type");
   if (!input.name?.trim()) fail("invalid_input:name_required");
   if (input.name.trim().length > 200) fail("invalid_input:name_too_long");
   const now = Date.now();

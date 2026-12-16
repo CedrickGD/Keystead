@@ -1806,6 +1806,19 @@ Export von Bitwarden-Dateien bleiben als Funktion). Dazu:
   vor diesem Stand) verlieren `discord`/`sso` eines Eintrags, wenn sie ihn
   speichern.
 
+## Neu (2026-12-16): API-Schlüssel als eigener Eintragstyp
+
+- Typ `apiKey` („API-Schlüssel“): Schlüssel (geheim, nur per Anzeigen /
+  Kopieren), Schlüssel-ID, URL, Ablaufdatum (abgelaufen = rot markiert),
+  dazu Notizen, Tags, Felder, Anhänge wie gewohnt. Eigener Eintrag in der
+  Seitenleiste und im „Neu“-Menü, Browser-Dashboard und TUI/CLI zeigen ihn
+  (`keystead-cli get … password` kopiert den Schlüssel).
+- **Kompatibilität:** ältere Builds (auch das Handy vor dem Update) können
+  einen Tresor mit API-Schlüssel nicht öffnen – erst alle Geräte updaten,
+  dann den ersten Schlüssel anlegen.
+- Export nach CSV/Bitwarden-JSON als sichere Notiz mit Feldern; ein
+  Re-Import ergibt eine Notiz (kein Rück-Mapping).
+
 ## Bekannte Grenzen / offene Punkte
 
 - **Zwei-Wege-Sync (Stufe 2b)**:

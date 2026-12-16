@@ -94,6 +94,7 @@ export interface Counts {
   card: number;
   identity: number;
   note: number;
+  apiKey: number;
   trash: number;
   folders: Record<string, number>;
   /**
@@ -111,7 +112,7 @@ export interface TagCount {
 }
 
 export function countItems(items: ItemListEntry[]): Counts {
-  const counts: Counts = { all: 0, favorites: 0, login: 0, card: 0, identity: 0, note: 0, trash: 0, folders: {}, tags: new Map() };
+  const counts: Counts = { all: 0, favorites: 0, login: 0, card: 0, identity: 0, note: 0, apiKey: 0, trash: 0, folders: {}, tags: new Map() };
   // Items per spelling, grouped by tag.
   const spellings = new Map<string, Map<string, number>>();
   for (const item of items) {

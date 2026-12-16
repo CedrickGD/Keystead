@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, Eye, EyeOff, Folder as FolderIcon, KeyRound, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
-import type { CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
+import type { ApiKeyData, CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
 import { SSO_PROVIDERS, ssoProvider } from "../../lib/sso";
 import { ProviderLogo } from "../../components/ProviderLogo";
 import { api } from "../../lib/api";
@@ -413,6 +413,40 @@ function CardFields({ card, onChange }: { card: CardData; onChange: (patch: Part
       </div>
       <Field label={t("field.securityCode")} htmlFor={codeId}>
         <PasswordInput id={codeId} value={card.code} onChange={(code) => onChange({ code: code.slice(0, 8) })} inputMode="numeric" />
+      </Field>
+    </EditSection>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// API key
+// ---------------------------------------------------------------------------
+
+function ApiKeyFields({ apiKey, onChange }: { apiKey: ApiKeyData; onChange: (patch: Partial<ApiKeyData>) => void }) {
+  const { t } = useT();
+  const keyId = useId();
+  const expiresId = useId();
+  return (
+    <EditSection title={t("item.apiKeyDetails")}>
+      <Field label={t("field.apiKey")} htmlFor={keyId}>
+        <PasswordInput id={keyId} value={apiKey.key} onChange={(key) => onChange({ key })} placeholder={t("field.apiKeyPlaceholder")} />
+      </Field>
+      <TextField label={t("field.keyId")} value={apiKey.keyId} mono onChange={(keyId) => onChange({ keyId })} placeholder={t("field.keyIdPlaceholder")} />
+      <TextField
+        label={t("field.apiUrl")}
+        value={apiKey.url}
+        inputMode="url"
+        onChange={(url) => onChange({ url })}
+        placeholder="https://platform.openai.com/api-keys"
+      />
+      <Field label={t("field.apiExpires")} htmlFor={expiresId}>
+        <input
+          id={expiresId}
+          className="input"
+          type="date"
+          value={apiKey.expires}
+          onChange={(e) => onChange({ expires: e.target.value })}
+        />
       </Field>
     </EditSection>
   );
@@ -851,6 +885,9 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
         )}
         {draft.type === "card" && draft.card && (
           <CardFields card={draft.card} onChange={(patch) => draft.card && set({ card: { ...draft.card, ...patch } })} />
+        )}
+        {draft.type === "apiKey" && draft.apiKey && (
+          <ApiKeyFields apiKey={draft.apiKey} onChange={(patch) => draft.apiKey && set({ apiKey: { ...draft.apiKey, ...patch } })} />
         )}
         {draft.type === "identity" && draft.identity && (
           <IdentityFields
