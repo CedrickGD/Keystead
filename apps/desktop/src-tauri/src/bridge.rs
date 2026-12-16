@@ -297,10 +297,19 @@ impl VaultBackend for Backend {
     /// A password the user took from the extension's suggestion (generated
     /// with `remember: false`, i.e. `preview_password`, which stores nothing)
     /// – like the page's `remember_generated` (`generator::remember_in`).
-    fn remember_generated(&self, password: &str) -> Result<(), BridgeError> {
-        Ok(self
-            .core()?
-            .mutate(|v| crate::generator::remember_in(v, password))?)
+    fn remember_generated(
+        &self,
+        password: &str,
+        vault_id: Option<&str>,
+    ) -> Result<(), BridgeError> {
+        let core = self.core()?;
+        let remember =
+            |v: &mut keystead_core::UnlockedVault| crate::generator::remember_in(v, password);
+        match vault_id {
+            Some(_) => core.mutate_for_page(vault_id, remember)?,
+            None => core.mutate(remember)?,
+        }
+        Ok(())
     }
 
     fn save_login(
@@ -310,6 +319,7 @@ impl VaultBackend for Backend {
         username: &str,
         password: &str,
         sso: Option<&SsoData>,
+        vault_id: Option<&str>,
     ) -> Result<String, BridgeError> {
         let core = self.core()?;
         let name = if name.trim().is_empty() {
@@ -330,7 +340,11 @@ impl VaultBackend for Backend {
                 });
             }
         }
-        let saved = core.mutate(|v| v.save_item(item.clone()))?;
+        let save = |v: &mut keystead_core::UnlockedVault| v.save_item(item.clone());
+        let saved = match vault_id {
+            Some(_) => core.mutate_for_page(vault_id, save)?,
+            None => core.mutate(save)?,
+        };
         core.emit_changed();
         Ok(saved.id)
     }
@@ -354,8 +368,17 @@ impl VaultBackend for Backend {
 
     /// Same path as the UI's `copy_text` (settings from memory; cleared on
     /// lock and quit also with `clipboardClearSeconds` = 0).
-    fn copy_secret(&self, text: &str) -> Result<(), BridgeError> {
-        copy_result(self.core()?.copy_to_clipboard(text, true))
+    fn copy_secret(&self, text: &str, vault_id: Option<&str>) -> Result<(), BridgeError> {
+        let core = self.core()?;
+        let epoch = {
+            let state = core.state();
+            match vault_id {
+                Some(_) => state.page_vault(vault_id)?,
+                None => state.vault()?,
+            };
+            core.lock_epoch()
+        };
+        copy_result(core.copy_to_clipboard_since(text, true, Some(epoch)))
     }
 
     /// Reads the field and the lock epoch under one state lock, then copies
@@ -568,6 +591,46 @@ mod tests {
         Settings::load_from(&core.data_dir().join("settings.json")).last_vault_id
     }
 
+    #[test]
+    fn extension_requests_cannot_follow_a_vault_switch() {
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (core, backend, first, second) = two_vaults(dir.path());
+        let mut clients = ClientStore::open(dir.path().join("clients.json")).unwrap();
+        let (client, token) = clients.add("Test extension").unwrap();
+        let backend = Arc::new(backend);
+        let dispatcher = Dispatcher::new(backend.clone(), clients);
+        let send = |mut payload: serde_json::Value| {
+            payload["id"] = json!("test");
+            payload["clientId"] = json!(client.id);
+            payload["token"] = json!(token);
+            payload["vaultId"] = json!(first);
+            dispatcher.dispatch(serde_json::from_value(payload).unwrap())
+        };
+        let remember = json!({"type": "remember_generated", "password": "two  spaces"});
+        assert!(send(remember.clone()).ok);
+        backend.unlock(Some(&second), "work").unwrap();
+        for request in [
+            remember,
+            json!({"type": "copy_secret", "text": "two  spaces"}),
+            json!({"type": "save_login", "name": "Test", "url": "https://nas", "username": "bob", "password": "pw"}),
+            json!({"type": "save_login", "name": "SSO", "url": "https://nas", "username": "", "password": "",
+                   "sso": {"provider": "Google", "account": "", "organization": ""}}),
+        ] {
+            assert_eq!(send(request).error, Some(BridgeError::Locked));
+        }
+        assert!(core
+            .read(|v| v.items().is_empty() && v.generator_history().is_empty())
+            .unwrap());
+        backend.unlock(Some(&first), "master").unwrap();
+        assert_eq!(
+            core.read(|v| v.generator_history()[0].password.clone())
+                .unwrap(),
+            "two  spaces"
+        );
+    }
+
     /// The extension's search sees logins only – no API keys, notes or
     /// cards, not even their names.
     #[test]
@@ -688,7 +751,7 @@ mod tests {
         core.mutate_for_page(Some(&work_id), |v| v.save_item(item.clone()))
             .unwrap();
         backend
-            .save_login("", "https://example.org/login", "bob", "pw", None)
+            .save_login("", "https://example.org/login", "bob", "pw", None, None)
             .unwrap();
         assert_eq!(core.read(|v| v.items().len()).unwrap(), 2);
         // "Sign in with Google": stored as a single sign-on login without a password.
@@ -697,8 +760,29 @@ mod tests {
             account: "bob@gmail.com".into(),
             organization: String::new(),
         };
+        for (password, provider) in [("pw", None), ("", Some(&sso))] {
+            assert_eq!(
+                backend.save_login(
+                    "Old",
+                    "https://forum.example.org",
+                    "",
+                    password,
+                    provider,
+                    Some(&test_id)
+                ),
+                Err(BridgeError::Locked)
+            );
+        }
+        assert_eq!(core.read(|v| v.items().len()).unwrap(), 2);
         let sso_id = backend
-            .save_login("", "https://forum.example.org", "", "", Some(&sso))
+            .save_login(
+                "",
+                "https://forum.example.org",
+                "",
+                "",
+                Some(&sso),
+                Some(&work_id),
+            )
             .unwrap();
         let stored = core
             .read(|v| v.item(&sso_id).and_then(|i| i.login.clone()))
@@ -791,10 +875,20 @@ mod tests {
         assert_eq!(preview.chars().count(), 20);
         assert!(history(&core).is_empty());
 
-        backend.remember_generated(&preview).unwrap();
+        let id = core.read(|v| v.id().to_owned()).unwrap();
+        assert_eq!(
+            backend.copy_secret(&preview, Some("other")),
+            Err(BridgeError::Locked)
+        );
+        assert_eq!(
+            backend.remember_generated(&preview, Some("other")),
+            Err(BridgeError::Locked)
+        );
+        assert!(history(&core).is_empty());
+        backend.remember_generated(&preview, Some(&id)).unwrap();
         assert_eq!(history(&core), vec![preview.clone()]);
         // Taken twice (e.g. filled, then copied): one use.
-        backend.remember_generated(&preview).unwrap();
+        backend.remember_generated(&preview, None).unwrap();
         assert_eq!(history(&core), vec![preview.clone()]);
         let generated = backend
             .generate_password(GeneratorOptions::default())
@@ -802,7 +896,11 @@ mod tests {
         assert_eq!(history(&core), vec![generated, preview]);
 
         core.lock(None);
-        assert_eq!(backend.remember_generated("pw"), Err(BridgeError::Locked));
+        assert_eq!(
+            backend.remember_generated("pw", None),
+            Err(BridgeError::Locked)
+        );
+        assert_eq!(backend.copy_secret("pw", None), Err(BridgeError::Locked));
     }
 
     /// The extension's suggestions follow the user's default generator

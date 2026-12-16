@@ -102,10 +102,16 @@ export function pendingCalls(): number {
 // vault and this page has not reloaded yet, the backend answers `locked`
 // instead of applying an edit meant for the old vault to the new one.
 let pageVaultId: string | null = null;
+let pageEpoch: Promise<number | null> | null = null;
 
 /** Sets the vault this page works on (see `pageVaultId`). */
 export function setPageVault(id: string): void {
+  if (pageVaultId === id) return;
   pageVaultId = id;
+  // Capture the session once on entry, before a copy can be delayed by IPC.
+  pageEpoch = call<SessionState>("session_state")
+    .then((session) => session.vault?.id === id ? session.lockEpoch : null)
+    .catch(() => null);
 }
 
 /** The vault this page works on (see `pageVaultId`), if any. */
@@ -116,7 +122,7 @@ export function getPageVault(): string | null {
 /** A vault this page opened itself: it works on that one from now on. */
 async function opened(info: Promise<VaultInfo>): Promise<VaultInfo> {
   const vault = await info;
-  pageVaultId = vault.id;
+  setPageVault(vault.id);
   return vault;
 }
 
@@ -234,7 +240,27 @@ export const api = {
   setDefaultGeneratorPreset: (id: string) => call<GeneratorPresets>("set_default_generator_preset", { id }),
   passwordStrength: (password: string) => call<Strength>("password_strength", { password }),
   totpCode: (seed: string) => call<TotpCode>("totp_code", { seed }),
-  copyText: (text: string, sensitive: boolean) => call<null>("copy_text", { text, sensitive }),
+  copyText: async (text: string, sensitive: boolean) => {
+    const vaultId = sensitive ? pageVaultId : null;
+    const epoch = vaultId ? await pageEpoch : null;
+    if (vaultId && epoch == null) throw new ApiError("locked");
+    return call<null>("copy_text", { text, sensitive, pageVaultId: vaultId, pageEpoch: epoch });
+  },
+  /** Desktop: the clipboard's text for the text-field menu's "Paste" (`null` without text). */
+  readClipboardText: () => call<string | null>("read_clipboard_text"),
+  /**
+   * Desktop: the window's title bar follows the app's colour scheme (`null`
+   * = the system's), so a dark app does not sit under a white Windows title bar.
+   */
+  setWindowTheme: async (theme: "light" | "dark" | null): Promise<void> => {
+    if (!IN_TAURI) return;
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().setTheme(theme);
+    } catch {
+      // The phone has no title bar (and no such command): nothing to follow.
+    }
+  },
   healthReport: () => call<HealthReport>("health_report"),
   /**
    * Breach count of one password at Have I Been Pwned (0 = not in known

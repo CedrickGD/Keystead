@@ -81,6 +81,7 @@ impl VaultBackend for DefaultCopyBackend {
         _username: &str,
         _password: &str,
         _sso: Option<&keystead_core::model::SsoData>,
+        _vault_id: Option<&str>,
     ) -> Result<String, BridgeError> {
         Err(BridgeError::Internal)
     }

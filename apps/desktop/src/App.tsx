@@ -7,6 +7,7 @@ import { localPrefs } from "./lib/utils";
 import { I18nProvider, useT } from "./i18n";
 import { ToastProvider, useToast } from "./components/Toasts";
 import { ConfirmProvider } from "./components/Confirm";
+import { TextContextMenu } from "./components/TextContextMenu";
 import { Button } from "./components/Controls";
 import { Logo } from "./components/Logo";
 import { AppContext, type AppContextValue } from "./state/app";
@@ -39,6 +40,7 @@ function useApplyTheme(theme: ThemeSetting | undefined) {
       document.documentElement.dataset.theme = effective;
     };
     apply();
+    void api.setWindowTheme(theme === "system" ? null : theme);
     if (theme !== "system") return;
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
@@ -60,6 +62,7 @@ export function App() {
           <UpdateProvider>
             <AppRoot settings={settings} setSettings={setSettings} />
           </UpdateProvider>
+          <TextContextMenu />
         </ConfirmProvider>
       </ToastProvider>
     </I18nProvider>

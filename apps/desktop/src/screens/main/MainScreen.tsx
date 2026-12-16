@@ -830,7 +830,7 @@ export function MainScreen() {
             // Phone: the pages get a bar with the menu button (the drawer holds the navigation).
             <div className="phone-page">
               <header className="phone-bar">
-                <button type="button" className="icon-btn" onClick={openDrawer} aria-label={t("nav.openMenu")} title={t("nav.openMenu")}>
+                <button type="button" className="icon-btn" onClick={openDrawer} aria-label={t("nav.openMenu")} data-tip={t("nav.openMenu")}>
                   <MenuIcon />
                 </button>
                 <span className="phone-bar-title truncate">{pageTitle}</span>

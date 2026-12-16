@@ -11,6 +11,7 @@ import {
   WORDLIST_SIZES,
   entropyBits,
   entropyScore,
+  generatorCount,
   generatorIssue,
   lenientOptions,
   olderAppIssue,
@@ -22,6 +23,16 @@ import {
 } from "../chrome/lib/generator.js";
 
 const options = (patch = {}) => ({ ...GENERATOR_DEFAULTS, ...patch });
+
+test("generator counts use the entire number and keep the previous setting on incomplete input", () => {
+  const length = (input) => generatorCount(input, 4, 128, 24);
+  assert.equal(length("0128"), 128);
+  assert.equal(length("1e2"), 100);
+  assert.equal(length("999"), 128);
+  assert.equal(length("2"), 4);
+  for (const invalid of ["", " ", "12x", "1e", "1.5", "1e999"]) assert.equal(length(invalid), 24);
+  assert.equal(generatorCount("0", 0, 128, 1), 0);
+});
 
 test("the defaults are the core's GeneratorOptions::default() and valid", () => {
   assert.deepEqual(GENERATOR_DEFAULTS, {

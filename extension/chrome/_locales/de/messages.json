@@ -19,6 +19,7 @@
   "csNoFieldsSignup": { "message": "Hier gibt es nur ein Registrierungsformular. Ein gespeichertes Login setzt du trotzdem ein, indem du es im Keystead-Popup auswählst." },
   "csNoField": { "message": "Klicke zuerst in das Eingabefeld, in das das Passwort soll." },
   "csFillFailed": { "message": "Das Login konnte nicht ausgefüllt werden." },
+  "csHistoryFailed": { "message": "Passwort eingefügt, aber nicht im Generatorverlauf gespeichert." },
   "csGenerateFailed": { "message": "Es konnte kein Passwort generiert werden." },
   "csGenerateOutdated": { "message": "Deine Generator-Einstellungen im Keystead-Popup brauchen eine neuere Keystead-App. Aktualisiere die App oder setze die Einstellungen im Popup zurück." },
   "csNotConnected": { "message": "Keystead ist nicht verbunden. Öffne die Erweiterung, um die Verbindung herzustellen." },
@@ -138,6 +139,7 @@
   "copiedPassword": { "message": "Passwort kopiert" },
   "copiedTotp": { "message": "2FA-Code kopiert – noch $SECONDS$ s gültig", "placeholders": { "seconds": { "content": "$1" } } },
   "copied": { "message": "Kopiert" },
+  "masterCopyBlocked": { "message": "Das Kopieren des Master-Passworts ist deaktiviert." },
   "filled": { "message": "Ausgefüllt" },
   "addLogin": { "message": "Login hinzufügen" },
   "searchPlaceholder": { "message": "Tresor durchsuchen" },
@@ -234,6 +236,7 @@
   "save": { "message": "Speichern" },
   "saved": { "message": "Login gespeichert" },
   "nameRequired": { "message": "Bitte gib einen Namen ein." },
+  "websiteInvalid": { "message": "Gib eine Website-Adresse wie beispiel.de ein." },
   "passwordRequired": { "message": "Bitte gib ein Passwort ein." },
 
   "errorNoFields": { "message": "Auf der Seite wurde kein Login-Formular gefunden. Lade die Seite ggf. neu." },

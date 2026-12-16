@@ -7,11 +7,6 @@
   overflow: hidden;
 }
 
-.select-wrap.lg select {
-  height: 42px;
-  font-size: 15px;
-}
-
 .plain-list {
   margin: 4px 0 0;
   padding-left: 18px;
@@ -774,8 +769,9 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-.gen-number::-webkit-inner-spin-button {
-  opacity: 0.6;
+.number-field .gen-number {
+  width: 76px;
+  padding: 0 24px 0 8px;
 }
 
 .gen-toggles {
@@ -1052,7 +1048,8 @@ code {
   gap: 6px;
 }
 
-.gen-grid4 .gen-number {
+.gen-grid4 .gen-number,
+.gen-grid4 .number-field {
   width: 100%;
 }
 
@@ -2073,7 +2070,7 @@ code.path {
   }
 
   .auth-card .input.lg,
-  .auth-card .select-wrap.lg select {
+  .auth-card .select-wrap.lg .select-button.input {
     height: 38px;
   }
 

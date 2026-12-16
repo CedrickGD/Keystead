@@ -202,10 +202,15 @@ pub enum Payload {
     /// Stores a password the user took from a preview (`generate_password`
     /// with `remember: false`) in the generator history of the open vault.
     RememberGenerated {
+        /// The preview's originating vault. Absent for older extensions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
         #[serde(with = "secret_string")]
         password: Zeroizing<String>,
     },
     SaveLogin {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
         name: String,
         url: String,
         username: String,
@@ -239,6 +244,9 @@ pub enum Payload {
     },
     /// Copies `text` (e.g. a generated password) like `copy_field`.
     CopySecret {
+        /// The preview's originating vault. Absent for older extensions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
         #[serde(with = "secret_string")]
         text: Zeroizing<String>,
     },
@@ -876,6 +884,7 @@ mod tests {
         let req = Request::new(
             "1",
             Payload::SaveLogin {
+                vault_id: None,
                 name: "n".into(),
                 url: "u".into(),
                 username: "me".into(),
@@ -903,9 +912,11 @@ mod tests {
                 password: Zeroizing::new("hunter2".into()),
             },
             Payload::CopySecret {
+                vault_id: None,
                 text: Zeroizing::new("hunter2".into()),
             },
             Payload::RememberGenerated {
+                vault_id: None,
                 password: Zeroizing::new("hunter2".into()),
             },
         ] {
@@ -970,6 +981,7 @@ mod tests {
         assert!(p.needs_pairing() && !p.needs_unlocked() && !p.is_user_action());
         // Taking the suggestion is; the history lives in the open vault.
         let p = Payload::RememberGenerated {
+            vault_id: None,
             password: Zeroizing::new("pw".into()),
         };
         assert!(p.needs_pairing() && p.needs_unlocked() && p.is_user_action());
@@ -990,6 +1002,7 @@ mod tests {
         };
         assert!(p.needs_pairing() && p.needs_unlocked() && p.is_user_action());
         let p = Payload::CopySecret {
+            vault_id: None,
             text: Zeroizing::new("pw".into()),
         };
         assert!(p.needs_pairing() && p.needs_unlocked() && p.is_user_action());
@@ -1016,6 +1029,7 @@ mod tests {
             (
                 r#"{"id":"1","type":"save_login","name":"n","url":"u","username":"me","password":"pw"}"#,
                 Payload::SaveLogin {
+                    vault_id: None,
                     name: "n".into(),
                     url: "u".into(),
                     username: "me".into(),
@@ -1026,6 +1040,7 @@ mod tests {
             (
                 r#"{"id":"1","type":"save_login","name":"n","url":"u","username":"","password":"","sso":{"provider":"Google","account":"me@gmail.com","organization":""}}"#,
                 Payload::SaveLogin {
+                    vault_id: None,
                     name: "n".into(),
                     url: "u".into(),
                     username: String::new(),
@@ -1068,12 +1083,14 @@ mod tests {
             (
                 r#"{"id":"1","type":"copy_secret","text":"pw"}"#,
                 Payload::CopySecret {
+                    vault_id: None,
                     text: Zeroizing::new("pw".into()),
                 },
             ),
             (
                 r#"{"id":"1","type":"remember_generated","password":"pw \"2\""}"#,
                 Payload::RememberGenerated {
+                    vault_id: None,
                     password: Zeroizing::new("pw \"2\"".into()),
                 },
             ),

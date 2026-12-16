@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Eye, EyeOff, Folder as FolderIcon, KeyRound, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
+import { Eye, EyeOff, Folder as FolderIcon, KeyRound, Plus, Settings2, ShieldAlert, ShieldCheck, Star, Tag, Trash2, WandSparkles, X } from "lucide-react";
 import type { ApiKeyData, CardData, CustomField, FieldKind, IdentityData, LoginData, SsoData, UriMatch, VaultItem } from "../../lib/types";
 import { SSO_PROVIDERS, ssoProvider } from "../../lib/sso";
 import { ProviderLogo } from "../../components/ProviderLogo";
@@ -11,7 +11,10 @@ import { usePwnedErrorText } from "../../state/breaches";
 import { Avatar } from "../../components/Avatar";
 import { iconHost } from "../../lib/icons";
 import { Button, Checkbox, Field, PasswordInput, Select, Switch } from "../../components/Controls";
+import { useConfirm } from "../../components/Confirm";
 import { GeneratorPopover } from "../../components/GeneratorPopover";
+import { DatePicker } from "../../components/DatePicker";
+import { Suggestions } from "../../components/Suggestions";
 import { StrengthMeter } from "../../components/StrengthMeter";
 import { TYPE_ICONS } from "./ItemList";
 import type { Folder } from "../../lib/types";
@@ -48,6 +51,7 @@ function TextField({
   autoFocus,
   onBlur,
   inputMode,
+  sensitive,
 }: {
   label: string;
   value: string;
@@ -58,6 +62,7 @@ function TextField({
   autoFocus?: boolean;
   onBlur?: () => void;
   inputMode?: "text" | "numeric" | "email" | "tel" | "url";
+  sensitive?: boolean;
 }) {
   const id = useId();
   return (
@@ -74,6 +79,7 @@ function TextField({
         autoComplete="off"
         spellCheck={false}
         inputMode={inputMode}
+        data-sensitive={sensitive ? "" : undefined}
       />
     </Field>
   );
@@ -155,7 +161,7 @@ function PasswordField({ value, onChange }: { value: string; onChange: (value: s
           onClick={() => setGenOpen((o) => !o)}
           aria-expanded={genOpen}
           aria-haspopup="dialog"
-          title={t("generator.generate")}
+          data-tip={t("generator.generate")}
         >
           <WandSparkles size={14} />
           {t("generator.generateShort")}
@@ -206,6 +212,7 @@ function LoginFields({
           onChange={(totp) => onChange({ totp })}
           placeholder={t("field.totpPlaceholder")}
           mono
+          sensitive
         />
       </EditSection>
 
@@ -247,7 +254,7 @@ function LoginFields({
               className="icon-btn danger"
               onClick={() => onChange({ uris: login.uris.filter((_, i) => i !== idx) })}
               aria-label={t("item.removeWebsite")}
-              title={t("item.removeWebsite")}
+              data-tip={t("item.removeWebsite")}
             >
               <X />
             </button>
@@ -381,6 +388,7 @@ function CardFields({ card, onChange }: { card: CardData; onChange: (patch: Part
       <TextField
         label={t("field.cardNumber")}
         value={card.number}
+        sensitive
         mono
         inputMode="numeric"
         placeholder="1234 5678 9012 3456"
@@ -440,14 +448,12 @@ function ApiKeyFields({ apiKey, onChange }: { apiKey: ApiKeyData; onChange: (pat
         placeholder="https://platform.openai.com/api-keys"
       />
       <Field label={t("field.apiExpires")} htmlFor={expiresId}>
-        <input
+        <DatePicker
           id={expiresId}
-          className="input"
-          type="date"
-          min="1000-01-01"
-          max="9999-12-31"
+          ariaLabel={t("field.apiExpires")}
           value={apiKey.expires}
-          onChange={(e) => onChange({ expires: e.target.value })}
+          onChange={(expires) => onChange({ expires })}
+          placeholder={t("field.apiExpiresNone")}
         />
       </Field>
     </EditSection>
@@ -475,7 +481,7 @@ function IdentityFields({ identity, onChange }: { identity: IdentityData; onChan
       <EditSection title={t("item.personal")}>
         <div className="form-grid-name">
           <Field label={t("field.title")} htmlFor={titleId}>
-            <Select id={titleId} value={identity.title} onChange={(title) => onChange({ title })} options={titleOptions} />
+            <Select id={titleId} value={identity.title} onChange={(title) => onChange({ title })} options={titleOptions} ariaLabel={t("field.title")} />
           </Field>
           {f("firstName", t("field.firstName"))}
           {f("lastName", t("field.lastName"))}
@@ -487,7 +493,7 @@ function IdentityFields({ identity, onChange }: { identity: IdentityData; onChan
       </EditSection>
       <EditSection title={t("item.contact")}>
         <div className="form-grid-2">
-          {f("email", t("field.email"), { type: "email", inputMode: "email" })}
+          {f("email", t("field.email"), { inputMode: "email" })}
           {f("phone", t("field.phone"), { type: "tel", inputMode: "tel" })}
         </div>
       </EditSection>
@@ -524,6 +530,8 @@ function HiddenValueInput({ value, onChange }: { value: string; onChange: (value
       <textarea
         className={classNames("input", visible ? "mono" : "masked")}
         value={value}
+        data-sensitive=""
+        data-masked={visible ? undefined : ""}
         rows={rows}
         onChange={(e) => onChange(e.target.value)}
         aria-label={t("item.value")}
@@ -539,7 +547,7 @@ function HiddenValueInput({ value, onChange }: { value: string; onChange: (value
           className="icon-btn"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? t("common.hide") : t("common.show")}
-          title={visible ? t("common.hide") : t("common.show")}
+          data-tip={visible ? t("common.hide") : t("common.show")}
           aria-pressed={visible}
         >
           {visible ? <EyeOff /> : <Eye />}
@@ -560,6 +568,20 @@ function CustomFieldsEditor({
   backupCodes?: boolean;
 }) {
   const { t } = useT();
+  const confirm = useConfirm();
+  const currentFields = useRef(fields);
+  currentFields.current = fields;
+  // Reveal state belongs to a field. Deleting a row must never reveal its neighbour.
+  const [rowIds, setRowIds] = useState(() => fields.map((_, index) => index));
+  const nextRowId = useRef(fields.length);
+  const appendField = (field: CustomField) => {
+    setRowIds([...rowIds, nextRowId.current++]);
+    onChange([...fields, field]);
+  };
+  const removeField = (index: number) => {
+    setRowIds(rowIds.filter((_, i) => i !== index));
+    onChange(fields.filter((_, i) => i !== index));
+  };
   const backupCodesName = t("item.backupCodes");
   const hasBackupCodes = fields.some((f) => f.name.trim().toLowerCase() === backupCodesName.toLowerCase());
   const kinds: { value: FieldKind; label: string }[] = [
@@ -569,11 +591,28 @@ function CustomFieldsEditor({
   ];
   const update = (idx: number, patch: Partial<CustomField>) =>
     onChange(fields.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
+  const changeKind = async (field: CustomField, idx: number, kind: FieldKind) => {
+    const toBoolean = kind === "boolean" && Boolean(field.value);
+    const reveal = kind === "text" && field.kind === "hidden" && Boolean(field.value);
+    if (toBoolean || reveal) {
+      const accepted = await confirm({
+        title: t("item.changeFieldType"),
+        message: t(toBoolean ? "item.changeFieldTypeBoolean" : "item.changeFieldTypeText"),
+        confirmLabel: t("item.changeFieldTypeAction"),
+        tone: "warning",
+      });
+      if (!accepted || currentFields.current !== fields) return;
+    }
+    update(idx, {
+      kind,
+      value: kind === "boolean" ? String(field.value === "true") : field.kind === "boolean" ? "" : field.value,
+    });
+  };
   return (
     <EditSection title={t("item.customFields")}>
       {fields.length === 0 && <div className="field-hint">{t("item.noCustomFields")}</div>}
       {fields.map((field, idx) => (
-        <div key={idx} className="custom-field-row">
+        <div key={rowIds[idx]} className="custom-field-row">
           <input
             className="input"
             value={field.name}
@@ -593,8 +632,9 @@ function CustomFieldsEditor({
           ) : field.kind === "hidden" ? (
             <HiddenValueInput value={field.value} onChange={(value) => update(idx, { value })} />
           ) : (
-            <input
-              className="input"
+            <textarea
+              className="input custom-field-text"
+              rows={1}
               value={field.value}
               placeholder={t("item.value")}
               aria-label={t("item.value")}
@@ -603,21 +643,16 @@ function CustomFieldsEditor({
           )}
           <Select
             value={field.kind}
-            onChange={(kind) =>
-              update(idx, {
-                kind,
-                value: kind === "boolean" ? (field.value === "true" ? "true" : "false") : field.kind === "boolean" ? "" : field.value,
-              })
-            }
+            onChange={(kind) => void changeKind(field, idx, kind)}
             options={kinds}
             ariaLabel={t("item.fieldType")}
           />
           <button
             type="button"
             className="icon-btn danger"
-            onClick={() => onChange(fields.filter((_, i) => i !== idx))}
+            onClick={() => removeField(idx)}
             aria-label={t("item.removeField")}
-            title={t("item.removeField")}
+            data-tip={t("item.removeField")}
           >
             <X />
           </button>
@@ -627,7 +662,7 @@ function CustomFieldsEditor({
         <button
           type="button"
           className="btn btn-ghost btn-sm add-btn"
-          onClick={() => onChange([...fields, { name: "", value: "", kind: "text" }])}
+          onClick={() => appendField({ name: "", value: "", kind: "text" })}
         >
           <Plus />
           {t("item.addField")}
@@ -636,7 +671,7 @@ function CustomFieldsEditor({
           <button
             type="button"
             className="btn btn-ghost btn-sm add-btn"
-            onClick={() => onChange([...fields, { name: backupCodesName, value: "", kind: "hidden" }])}
+            onClick={() => appendField({ name: backupCodesName, value: "", kind: "hidden" })}
           >
             <KeyRound />
             {t("item.addBackupCodes")}
@@ -662,15 +697,24 @@ function TagsEditor({
   onChange,
 }: {
   tags: string[];
-  /** The vault's other tags (datalist). */
+  /** The vault's other tags (suggested while typing). */
   suggestions: string[];
   onChange: (tags: string[]) => void;
 }) {
   const { t } = useT();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const [input, setInput] = useState("");
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const has = (list: string[], tag: string) => list.some((x) => x.toLowerCase() === tag.toLowerCase());
+  const query = input.trim().toLocaleLowerCase();
+  const matches = suggestions
+    .filter((s) => !has(tags, s) && (!query || s.toLocaleLowerCase().includes(query)) && s.toLocaleLowerCase() !== query)
+    .sort((a, b) => Number(!a.toLocaleLowerCase().startsWith(query)) - Number(!b.toLocaleLowerCase().startsWith(query)))
+    .slice(0, 8);
+  const showSuggestions = suggestOpen && matches.length > 0;
   const tooLong = [...input.trim()].length > TAG_MAX_CHARS;
   const full = tags.length >= TAGS_MAX;
   const error = tooLong ? t("tags.tooLong") : full && input.trim() ? t("tags.tooMany") : null;
@@ -693,6 +737,8 @@ function TagsEditor({
   };
 
   const onInput = (value: string) => {
+    setSuggestOpen(value.trim() !== "");
+    setActive(-1);
     if (!value.includes(",")) {
       setInput(value);
       return;
@@ -711,12 +757,42 @@ function TagsEditor({
     setInput("");
   };
 
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+  const pickSuggestion = (tag: string) => {
+    addAll([tag]);
+    setInput("");
+    setSuggestOpen(false);
+    setActive(-1);
+    inputRef.current?.focus();
+  };
+
+  const leaveSuggestions = (next: EventTarget | null) => {
+    if (next instanceof Node && (next === inputRef.current || document.getElementById(listId)?.contains(next))) return;
+    setSuggestOpen(false);
+    commitInput();
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (e.key === "Enter" && !mod) {
-      // Plain Enter adds the tag.
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!showSuggestions) {
+        if (e.key === "ArrowDown" && suggestions.some((s) => !has(tags, s))) {
+          e.preventDefault();
+          setSuggestOpen(true);
+          setActive(0);
+        }
+        return;
+      }
       e.preventDefault();
-      commitInput();
+      setActive((a) => (e.key === "ArrowDown" ? (a + 1) % matches.length : a <= 0 ? matches.length - 1 : a - 1));
+      return;
+    }
+    if (e.key === "Enter" && !mod) {
+      // Plain Enter adds the tag (the highlighted suggestion, if any).
+      e.preventDefault();
+      const chosen = showSuggestions && active >= 0 ? matches[active] : undefined;
+      if (chosen) pickSuggestion(chosen);
+      else commitInput();
     } else if (mod && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
       // Ctrl+Enter / Ctrl+S save through the window shortcut, which reads
       // the draft: the typed text joins it first – synchronously, before the
@@ -731,6 +807,7 @@ function TagsEditor({
   return (
     <EditSection title={t("tags.title")}>
       <div
+        ref={editorRef}
         className={`tag-editor ${error ? "invalid" : ""}`}
         onClick={(e) => {
           if (e.target === e.currentTarget) inputRef.current?.focus();
@@ -744,7 +821,7 @@ function TagsEditor({
               type="button"
               className="tag-chip-remove"
               onClick={() => onChange(tags.filter((x) => x !== tag))}
-              title={t("tags.remove", { name: tag })}
+              data-tip={t("tags.remove", { name: tag })}
               aria-label={t("tags.remove", { name: tag })}
             >
               <X />
@@ -755,7 +832,11 @@ function TagsEditor({
           ref={inputRef}
           className="tag-input"
           value={input}
-          list={listId}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showSuggestions}
+          aria-controls={showSuggestions ? listId : undefined}
+          aria-activedescendant={showSuggestions && active >= 0 ? `${listId}-${active}` : undefined}
           placeholder={tags.length === 0 ? t("tags.addPlaceholder") : ""}
           aria-label={t("tags.addPlaceholder")}
           aria-invalid={error !== null}
@@ -763,16 +844,34 @@ function TagsEditor({
           spellCheck={false}
           onChange={(e) => onInput(e.target.value)}
           onKeyDown={onKeyDown}
-          onBlur={commitInput}
+          onBlur={(e) => leaveSuggestions(e.relatedTarget)}
         />
-        <datalist id={listId}>
-          {suggestions
-            .filter((s) => !has(tags, s))
-            .map((s) => (
-              <option key={s} value={s} />
-            ))}
-        </datalist>
       </div>
+      <Suggestions
+        id={listId}
+        anchorRef={editorRef}
+        open={showSuggestions}
+        items={matches}
+        active={active}
+        label={t("tags.suggestions")}
+        onHover={setActive}
+        onPick={pickSuggestion}
+        onClose={() => {
+          if (document.activeElement === document.getElementById(listId)) inputRef.current?.focus();
+          setSuggestOpen(false);
+        }}
+        onBlur={(e) => leaveSuggestions(e.relatedTarget)}
+        onKeyDown={(e) => {
+          if (e.key === "Tab") inputRef.current?.focus();
+          else onKeyDown(e);
+        }}
+        render={(tag) => (
+          <>
+            <Tag aria-hidden />
+            <span>{tag}</span>
+          </>
+        )}
+      />
       {error ? <div className="field-error">{error}</div> : <div className="field-hint">{t("tags.hint")}</div>}
     </EditSection>
   );
@@ -844,17 +943,16 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
               {TYPE_ICONS[draft.type]}
               {isNew ? t("item.newOfType", { type: t(`type.${draft.type}`) }) : t(`type.${draft.type}`)}
             </span>
-            <label className="chip-select" title={t("field.folder")}>
-              <FolderIcon aria-hidden />
-              <select id={folderId} value={draft.folderId ?? ""} onChange={(e) => set({ folderId: e.target.value || null })} aria-label={t("field.folder")}>
-                {folderOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown aria-hidden />
-            </label>
+            <Select<string>
+              id={folderId}
+              variant="chip"
+              size="sm"
+              icon={<FolderIcon aria-hidden />}
+              value={draft.folderId ?? ""}
+              options={folderOptions}
+              onChange={(value) => set({ folderId: value || null })}
+              ariaLabel={t("field.folder")}
+            />
             {showErrors && nameMissing && <span className="chip danger">{t("item.nameRequired")}</span>}
           </div>
         </div>
@@ -864,7 +962,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
             className={`icon-btn ${draft.favorite ? "on" : ""}`}
             onClick={() => set({ favorite: !draft.favorite })}
             aria-pressed={draft.favorite}
-            title={draft.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
+            data-tip={draft.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
             aria-label={draft.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
           >
             <Star fill={draft.favorite ? "currentColor" : "none"} />
@@ -903,6 +1001,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
             <textarea
               className="input note-textarea"
               value={draft.notes}
+              data-sensitive=""
               onChange={(e) => set({ notes: e.target.value })}
               aria-label={t("field.notes")}
               placeholder={t("item.notePlaceholder")}
@@ -917,6 +1016,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
               id={notesId}
               className="input"
               value={draft.notes}
+              data-sensitive=""
               onChange={(e) => set({ notes: e.target.value })}
               aria-label={t("field.notes")}
               placeholder={t("item.notesPlaceholder")}
@@ -944,7 +1044,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
             icon={<Trash2 />}
             onClick={onDelete}
             disabled={saving}
-            title={t("item.moveToTrash")}
+            data-tip={t("item.moveToTrash")}
             aria-label={t("item.moveToTrash")}
           >
             <span className="hide-narrow">{t("item.moveToTrash")}</span>
@@ -954,7 +1054,7 @@ export function ItemEditor({ draft, folders, knownTags, isNew, saving, showError
         <Button variant="secondary" onClick={onCancel} disabled={saving}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" variant="primary" loading={saving} title={`${t("common.save")} (Ctrl+S)`}>
+        <Button type="submit" variant="primary" loading={saving} data-tip={`${t("common.save")} (Ctrl+S)`}>
           {t("common.save")}
         </Button>
       </footer>

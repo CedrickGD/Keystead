@@ -174,6 +174,7 @@ function GeneralSection() {
       <SettingRow title={t("settings.language")} description={t("settings.languageDesc")} htmlFor={langId}>
         <Select<Language>
           id={langId}
+          ariaLabel={t("settings.language")}
           value={settings.language}
           onChange={(language) => void updateSettings({ language })}
           options={[
@@ -266,6 +267,7 @@ function SecuritySection() {
       <SettingRow title={t("settings.autoLock")} description={t("settings.autoLockDesc")} htmlFor={autoLockId}>
         <Select
           id={autoLockId}
+          ariaLabel={t("settings.autoLock")}
           value={String(settings.autoLockMinutes)}
           onChange={(v) => void updateSettings({ autoLockMinutes: Number(v) })}
           options={autoLockOptions.map((m) => ({ value: String(m), label: minutesLabel(m) }))}
@@ -276,6 +278,7 @@ function SecuritySection() {
         <SettingRow title={t("settings.lockInBackground")} description={t("settings.lockInBackgroundDesc")} htmlFor={backgroundId}>
           <Select
             id={backgroundId}
+            ariaLabel={t("settings.lockInBackground")}
             value={backgroundValue(settings.lockInBackgroundSeconds)}
             onChange={(v) => void updateSettings({ lockInBackgroundSeconds: v === "never" ? null : Number(v) })}
             options={backgroundOptions.map((s) => ({ value: backgroundValue(s), label: backgroundLabel(s) }))}
@@ -296,6 +299,7 @@ function SecuritySection() {
       <SettingRow title={t("settings.clipboard")} description={t("settings.clipboardDesc")} htmlFor={clipboardId}>
         <Select
           id={clipboardId}
+          ariaLabel={t("settings.clipboard")}
           value={String(settings.clipboardClearSeconds)}
           onChange={(v) => void updateSettings({ clipboardClearSeconds: Number(v) })}
           options={clipboardOptions.map((s) => ({
@@ -578,7 +582,7 @@ function BrowserSection() {
                   href={extensionDownloadUrl(info.version)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title={t("browser.downloadTitle")}
+                  data-tip={t("browser.downloadTitle")}
                 >
                   <Download aria-hidden />
                   {t("browser.download")}
@@ -595,7 +599,7 @@ function BrowserSection() {
                 className="icon-btn sm"
                 onClick={() => void copy(extensionId, { label: t("browser.extensionId"), sensitive: false })}
                 aria-label={t("common.copyNamed", { what: t("browser.extensionId") })}
-                title={t("common.copy")}
+                data-tip={t("common.copy")}
               >
                 <Copy />
               </button>
@@ -1591,6 +1595,7 @@ function AboutSection() {
           <SettingRow title={t("update.channel")} description={t("update.channelDesc")} htmlFor={channelId}>
             <Select<UpdateChannel>
               id={channelId}
+              ariaLabel={t("update.channel")}
               value={settings.updateChannel}
               onChange={(channel) => void changeChannel(channel)}
               options={[

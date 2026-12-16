@@ -296,7 +296,7 @@ export function SyncStatusLine({ vaultId }: { vaultId: string | undefined }) {
           onClick={() => void sync()}
           disabled={syncing || busy !== null}
           aria-label={t("sync.syncNow")}
-          title={t("sync.syncNow")}
+          data-tip={t("sync.syncNow")}
         >
           {syncing ? <span className="spinner" aria-hidden /> : <RefreshCw />}
         </button>

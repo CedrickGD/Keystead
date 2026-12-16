@@ -686,6 +686,10 @@
   color: var(--text-3);
 }
 
+.pw-text {
+  white-space: break-spaces;
+}
+
 .pw-digit {
   color: var(--pw-digit);
 }
@@ -1265,6 +1269,7 @@
   align-self: start;
 }
 
+.custom-field-row > textarea.custom-field-text,
 .hidden-value > textarea.input,
 :root[data-layout="phone"] .hidden-value > textarea.input {
   height: auto;
@@ -1298,8 +1303,9 @@
   height: 36px;
 }
 
-.note-textarea {
+textarea.input.note-textarea {
   min-height: 200px;
+  max-height: max(320px, 70dvh);
 }
 
 /* Tag editor: chips and the input share one input-like box. */

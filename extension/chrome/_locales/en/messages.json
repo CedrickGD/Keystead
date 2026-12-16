@@ -19,6 +19,7 @@
   "csNoFieldsSignup": { "message": "There is only a sign-up form here. To fill a saved login anyway, pick it in the Keystead popup." },
   "csNoField": { "message": "Click into the field that should receive the password first." },
   "csFillFailed": { "message": "The login could not be filled." },
+  "csHistoryFailed": { "message": "Password filled, but it could not be saved to generator history." },
   "csGenerateFailed": { "message": "No password could be generated." },
   "csGenerateOutdated": { "message": "Your generator settings in the Keystead popup need a newer Keystead app. Update the app or reset the settings in the popup." },
   "csNotConnected": { "message": "Keystead is not connected. Open the extension to set up the connection." },
@@ -138,6 +139,7 @@
   "copiedPassword": { "message": "Password copied" },
   "copiedTotp": { "message": "2FA code copied – valid for $SECONDS$ s", "placeholders": { "seconds": { "content": "$1" } } },
   "copied": { "message": "Copied" },
+  "masterCopyBlocked": { "message": "Copying the master password is disabled." },
   "filled": { "message": "Filled" },
   "addLogin": { "message": "Add login" },
   "searchPlaceholder": { "message": "Search vault" },
@@ -234,6 +236,7 @@
   "save": { "message": "Save" },
   "saved": { "message": "Login saved" },
   "nameRequired": { "message": "Please enter a name." },
+  "websiteInvalid": { "message": "Enter a website address such as example.com." },
   "passwordRequired": { "message": "Please enter a password." },
 
   "errorNoFields": { "message": "No login form found on the page. Try reloading the page." },

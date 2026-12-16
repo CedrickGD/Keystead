@@ -96,7 +96,7 @@ export function TotpValue({ totp }: { totp: LiveTotp }) {
   if (!totp.code) return <span className="totp-code subtle">––– –––</span>;
   return (
     <div className="totp">
-      <span className="totp-code selectable" aria-label={t("item.totpCodeAria", { seconds: totp.remaining })}>
+      <span className="totp-code selectable" data-sensitive="" aria-label={t("item.totpCodeAria", { seconds: totp.remaining })}>
         {formatTotp(totp.code.code)}
       </span>
       <TotpRing key={totp.code.code} remaining={totp.remaining} period={totp.code.period} />

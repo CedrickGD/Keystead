@@ -11,6 +11,18 @@ export function parseWebUrl(url) {
   }
 }
 
+/** Allow explicit intranet URLs, but do not guess a scheme for a lone word or a non-web URI. */
+export function loginWebsite(raw) {
+  const text = raw.trim();
+  if (!text) return "";
+  const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+  const url = parseWebUrl(explicit ? text : `https://${text}`);
+  if (!url || url.username || url.password) return null;
+  const host = url.hostname;
+  if (!explicit && !host.includes(".") && host !== "localhost" && !host.startsWith("[")) return null;
+  return url.href;
+}
+
 function isIpOrLocal(host) {
   return host === "localhost" || /^[\d.]+$/.test(host) || host.includes(":") || !host.includes(".");
 }

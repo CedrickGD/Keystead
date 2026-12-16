@@ -165,6 +165,7 @@ export function UnlockScreen({ focusSignal }: { focusSignal: number }) {
               {vaults.length > 1 ? (
                 <Select
                   id={vaultSelectId}
+                  ariaLabel={t("unlock.vault")}
                   value={vaultId}
                   onChange={(id) => {
                     setVaultId(id);
@@ -299,7 +300,7 @@ function RecoveryUnlock({
   return (
     <form onSubmit={submit} noValidate className="unlock-form">
       <div className="recovery-head">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label={t("common.back")} title={t("common.back")}>
+        <button type="button" className="icon-btn" onClick={onBack} aria-label={t("common.back")} data-tip={t("common.back")}>
           <ArrowLeft />
         </button>
         <div>
@@ -329,6 +330,7 @@ function RecoveryUnlock({
               id={keyId}
               className={`input lg mono recovery-input ${showErrors && !keyComplete ? "invalid" : ""}`}
               value={key}
+              data-sensitive=""
               placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
               onChange={(e) => setKey(formatRecoveryInput(e.target.value))}
               autoComplete="off"

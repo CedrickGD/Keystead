@@ -91,6 +91,14 @@ impl<T: Wipe> Wipe for Vec<T> {
     }
 }
 
+impl<T: Wipe> Wipe for Option<T> {
+    fn wipe(&mut self) {
+        if let Some(value) = self {
+            value.wipe();
+        }
+    }
+}
+
 /// A command result that serializes like `T` and is wiped when dropped.
 pub struct Wiped<T: Wipe>(pub T);
 

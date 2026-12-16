@@ -65,7 +65,7 @@ export function createApi() {
      * generator history – unless `remember` is false (the popup reported this
      * preview already). Resolves to { filled, remembered }.
      */
-    fillGenerated: (tabId, password, remember = true) => call("popup:fill-generated", { tabId, password, remember }),
+    fillGenerated: (tabId, password, remember = true, vaultId = null) => call("popup:fill-generated", { tabId, password, remember, vaultId }),
     /** Countdown data of 2FA codes: [{ id, period, remaining }] (the codes stay in the service worker). */
     totpTimers: (itemIds) => call("popup:totp-timers", { itemIds }),
     /** `{ name, url, username, password, generated }` – `generated`: the password is a preview taken into this login (it goes into the generator history). */
@@ -137,7 +137,7 @@ export function createApi() {
      * generator history – unless `remember` is false (reported already).
      * Resolves to { remembered }.
      */
-    copyGenerated: (password, remember = true) => call("popup:copy-generated", { password, remember }),
+    copyGenerated: (password, remember = true, vaultId = null) => call("popup:copy-generated", { password, remember, vaultId }),
     /** Non-secret text only (e.g. a username): stays on the clipboard. */
     copy: (text) => navigator.clipboard.writeText(text),
     close: () => window.close(),

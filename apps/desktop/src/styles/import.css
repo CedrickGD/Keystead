@@ -641,6 +641,10 @@ body:has(.modal-overlay) .toast-region {
 }
 
 .import-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
   padding: 10px 12px;
   font-size: 13px;
   font-weight: 600;
@@ -658,8 +662,19 @@ body:has(.modal-overlay) .toast-region {
   box-shadow: var(--focus-ring);
 }
 
-.import-details > summary::marker {
+.import-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.import-details > summary > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
   color: var(--text-3);
+}
+
+.import-details[open] > summary > svg {
+  transform: rotate(90deg);
 }
 
 .import-details.inset {

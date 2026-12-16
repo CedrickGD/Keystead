@@ -319,7 +319,7 @@ export function ImportFlow({
             </span>
             <span className="import-legacy-text">
               <span className="import-legacy-name">{vault.name}</span>
-              <span className="import-legacy-path" title={vault.path}>
+              <span className="import-legacy-path" data-tip={vault.path}>
                 {vault.path}
               </span>
             </span>
@@ -521,7 +521,7 @@ export function ImportFlow({
             </div>
             <ModeChoice value={mode} onChange={setMode} disabled={busy !== null} />
             <details className="import-details inset" open={conflicts.length <= 3}>
-              <summary>{t("importFlow.showEntries", { n: conflicts.length })}</summary>
+              <summary><ChevronRight aria-hidden />{t("importFlow.showEntries", { n: conflicts.length })}</summary>
               <MatchList items={conflicts} />
             </details>
           </section>
@@ -529,7 +529,7 @@ export function ImportFlow({
 
         {duplicateCount > 0 && (
           <details className="import-details">
-            <summary>{tp("importFlow.duplicatesList", duplicateCount)}</summary>
+            <summary><ChevronRight aria-hidden />{tp("importFlow.duplicatesList", duplicateCount)}</summary>
             <MatchList items={preview.duplicates} total={duplicateCount} />
           </details>
         )}
@@ -571,7 +571,7 @@ export function ImportFlow({
             icon={<Check />}
             loading={busy === "commit"}
             disabled={toImport === 0}
-            title={toImport === 0 ? t("importFlow.nothingSelectedHint") : undefined}
+            data-tip={toImport === 0 ? t("importFlow.nothingSelectedHint") : undefined}
             onClick={() => void commit()}
             size="md"
             data-import-focus
@@ -618,7 +618,7 @@ export function ImportFlow({
       </div>
       {skippedTotal > 0 && (
         <details className="import-details">
-          <summary>{t("importFlow.skippedList", { n: skippedTotal })}</summary>
+          <summary><ChevronRight aria-hidden />{t("importFlow.skippedList", { n: skippedTotal })}</summary>
           <MatchList
             items={skippedEntries.map((e) => e.match)}
             total={skippedTotal}
@@ -685,7 +685,7 @@ function FileRow({ name, format }: { name: string; format: string }) {
       <span className="import-file-icon" aria-hidden>
         <FileText />
       </span>
-      <span className="import-file-name" title={name}>
+      <span className="import-file-name" data-tip={name}>
         {name}
       </span>
       <span className="chip accent">
@@ -812,7 +812,7 @@ function Warnings({ warnings, total }: { warnings: string[]; total?: number }) {
   const shown = warnings.slice(0, LIST_LIMIT);
   return (
     <details className="import-details subtle">
-      <summary>{tp("importFlow.warnings", all)}</summary>
+      <summary><ChevronRight aria-hidden />{tp("importFlow.warnings", all)}</summary>
       <ul className="import-warnings">
         {shown.map((warning, idx) => (
           <li key={idx}>{warning}</li>

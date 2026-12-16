@@ -549,7 +549,7 @@ function CreateVaultWizard({ phone = false, onBack }: { phone?: boolean; onBack:
       <div className="auth-card wizard">
         <div className="wizard-top">
           {step === "vault" ? (
-            <button type="button" className="icon-btn" onClick={onBack} aria-label={t("common.back")} title={t("common.back")}>
+            <button type="button" className="icon-btn" onClick={onBack} aria-label={t("common.back")} data-tip={t("common.back")}>
               <ArrowLeft />
             </button>
           ) : (
@@ -736,7 +736,7 @@ function ExtensionCard({ guideQueued, onToggleGuide }: { guideQueued: boolean; o
         </div>
         <div className="wizard-ext-text">{t("wizard.extText")}</div>
         {dir && (
-          <code className="wizard-ext-path selectable" title={dir}>
+          <code className="wizard-ext-path selectable" data-tip={dir}>
             {dir}
           </code>
         )}

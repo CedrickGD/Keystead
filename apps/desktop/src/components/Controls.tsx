@@ -6,7 +6,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
-import { ChevronDown, CircleAlert, Eye, EyeOff } from "lucide-react";
+import { CircleAlert, Eye, EyeOff } from "lucide-react";
 import { useT } from "../i18n";
 import { classNames } from "../lib/utils";
 
@@ -122,6 +122,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
       <input
         ref={ref}
         type={visible ? "text" : "password"}
+        data-sensitive=""
         className={classNames("input", size === "lg" && "lg", mono && visible && "mono", invalid && "invalid", className)}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -139,7 +140,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
           className="icon-btn"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? t("common.hide") : t("common.show")}
-          title={visible ? t("common.hide") : t("common.show")}
+          data-tip={visible ? t("common.hide") : t("common.show")}
           aria-pressed={visible}
         >
           {visible ? <EyeOff /> : <Eye />}
@@ -150,54 +151,10 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(fu
 });
 
 // ---------------------------------------------------------------------------
-// Select (native, styled)
+// Select: Keystead's own dropdown (components/Select.tsx)
 // ---------------------------------------------------------------------------
 
-export interface SelectOption<T extends string> {
-  value: T;
-  label: string;
-  disabled?: boolean;
-}
-
-export function Select<T extends string>({
-  value,
-  onChange,
-  options,
-  size = "md",
-  id,
-  disabled,
-  ariaLabel,
-  className,
-}: {
-  value: T;
-  onChange: (value: T) => void;
-  options: SelectOption<T>[];
-  size?: "sm" | "md";
-  id?: string;
-  disabled?: boolean;
-  ariaLabel?: string;
-  className?: string;
-}) {
-  return (
-    <div className={classNames("select-wrap", size === "sm" && "sm", className)}>
-      <select
-        id={id}
-        className="input"
-        value={value}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onChange={(e) => onChange(e.target.value as T)}
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown aria-hidden />
-    </div>
-  );
-}
+export { Select, type SelectOption } from "./Select";
 
 // ---------------------------------------------------------------------------
 // Switch, checkbox, segmented control

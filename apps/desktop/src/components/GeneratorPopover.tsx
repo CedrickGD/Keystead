@@ -191,7 +191,7 @@ export function GeneratorPopover({
         {preview ? (
           <>
             <div className="gen-popover-text selectable">
-              <PasswordText value={preview.value} />
+              <PasswordText value={preview.value} copyPreview={copyPreview} />
             </div>
             <button
               ref={refreshRef}
@@ -200,7 +200,7 @@ export function GeneratorPopover({
               onClick={() => void generate()}
               disabled={Boolean(issue)}
               aria-label={t("generator.regenerate")}
-              title={t("generator.regenerate")}
+              data-tip={t("generator.regenerate")}
             >
               <RefreshCw />
             </button>
@@ -209,7 +209,7 @@ export function GeneratorPopover({
               className={`icon-btn sm ${copied ? "success" : ""}`}
               onClick={() => void copyPreview()}
               aria-label={t("common.copyNamed", { what: t("field.password") })}
-              title={t("common.copyNamed", { what: t("field.password") })}
+              data-tip={t("common.copyNamed", { what: t("field.password") })}
             >
               {copied ? <Check /> : <Copy />}
             </button>

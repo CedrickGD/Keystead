@@ -3062,7 +3062,7 @@ history. The bridge's own writes are not affected.
 |---|---|---|
 | `app_info` | – | `AppInfo { version, dataDir, portable, platform: "windows"\|"linux"\|"macos"\|"android"\|"ios", extensionId: string\|null, readOnly: boolean, attachmentsReadOnly: boolean, syncProviders: string[] }` – `syncProviders`: the sync methods besides a cloud folder this build can use (`"webdav"`, `"dropbox"` with an app key and `"gdrive"` with this platform's client id compiled in, "Cloud accounts (Dropbox, Google Drive)"); `extensionId` is `null` and `portable` `false` on the phone (no browser integration, no portable mode there); `readOnly` = the vault cannot be changed from this app (`false` on both platforms since stage 2b); `attachmentsReadOnly` = attachments cannot be added, saved or removed (`true` on the phone: previews only) |
 | `list_vaults` | – | `VaultInfo[]` |
-| `session_state` | – | `SessionState { unlocked: boolean, vault: VaultInfo \| null }` |
+| `session_state` | – | `SessionState { unlocked: boolean, vault: VaultInfo \| null, lockEpoch: number }` |
 | `create_vault` | `name, masterPassword` | `VaultInfo` (and unlocks it) |
 | `unlock_vault` | `vaultId, masterPassword` | `VaultInfo` |
 | `unlock_with_recovery` | `vaultId, recoveryKey, newMasterPassword` | `VaultInfo` |
@@ -3107,7 +3107,8 @@ history. The bridge's own writes are not affected.
 | `set_default_generator_preset` | `id` | `GeneratorPresets` – makes a built-in or user preset the default (`not_found` for an unknown id) |
 | `password_strength` | `password` | `Strength` |
 | `totp_code` | `seed` | `TotpCode` (kept for compatibility; the item view has no keys and uses `totp_for_item`) |
-| `copy_text` | `text, sensitive: boolean` | `null` (sensitive → excluded from clipboard history, cleared after `clipboardClearSeconds` and on lock/quit – also with `clipboardClearSeconds` = 0 –, only if clipboard still holds it. The UI copies notes of every item type, the generator's preview and the recovery key as sensitive; the secrets of items – passwords, TOTP codes, card number/code, hidden fields, old passwords – go through `copy_secret_field` and the generator history through `copy_generated`, which copy the same way) |
+| `copy_text` | `text, sensitive: boolean, pageVaultId?, pageEpoch?` | `null` (sensitive → excluded from clipboard history, cleared after `clipboardClearSeconds` and on lock/quit – also with `clipboardClearSeconds` = 0 –, only if clipboard still holds it. Sensitive copies from an open vault carry its ID and the lock epoch captured on entry. A lock or vault switch invalidates delayed requests. The UI copies notes of every item type, the generator's preview and the recovery key as sensitive. Item secrets use `copy_secret_field` and generator history uses `copy_generated`, with the same clipboard protection.) |
+| `read_clipboard_text` | – | `string \| null` – desktop only: the clipboard's text for the UI's own text-field menu ("Einfügen"; the webview's clipboard API would show the browser's permission prompt); `null` without text |
 | `health_report` | – | `HealthReport` |
 | `check_pwned_password` | `password` | `number` – the password's breach count at Have I Been Pwned (0: not in known breaches), only on the user's button press; only the first 5 hex characters of its SHA-1 leave the process (`GET https://api.pwnedpasswords.com/range/<PREFIX>`, see "Leaked-password check"). No vault needed. Errors: `unsupported:pwned_proxy` (a proxy configuration the app cannot evaluate – it never goes around a proxy), `io:HTTP <status>` (non-2xx, also 429; no retry), `io:<detail>` (network) |
 | `check_pwned_vault` | `pageVaultId` | `PwnedReport { checkedAt: number, checked: number, leaked: { itemId, count: number }[], failed: number }` – checks every distinct password of the page's vault's non-trashed logins (one request per distinct prefix, ≤ 4 at a time; `checked` = distinct passwords incl. the failed ones, `leaked` = the items behind the leaked ones sorted by count desc, `failed` = passwords whose request failed or brought no listing after others succeeded). `locked` if another vault is open, or if the vault was locked or switched while the requests ran (the result is discarded); the first HTTP error (`io:HTTP <status>`) or a network error before any answer (`io:<detail>`) ends the run; `unsupported:pwned_proxy` as above. Nothing is cached or written into the vault; counts as user activity |
@@ -3701,6 +3702,13 @@ vault without recovery key is dropped silently.
   `WDA_EXCLUDEFROMCAPTURE` – screenshots, recordings, screen sharing and
   Windows Recall see it black or not at all; before Windows 10 2004 it is
   shown black; macOS `NSWindowSharingNone`; no effect on Linux).
+* The desktop UI renders its dropdowns, date picker, suggestions, number
+  steppers, tooltips and text menu in the app theme. WebView2 form autofill
+  is disabled in `tauri.conf.json`, and the window theme follows the app
+  setting through `core:window:allow-set-theme`. Text-menu paste uses
+  `read_clipboard_text`. Copying a selected secret from its revealed value
+  or edit field, including by keyboard, uses the protected clipboard. File
+  dialogs and the tray menu use the operating system's shell.
 
 ## Website icons (`keystead_core::icons`, `src-tauri/src/icons.rs`, `icons/fetch.rs`)
 
@@ -4496,12 +4504,12 @@ Error codes: `not_paired`, `pairing_denied`, `locked`, `wrong_password`, `not_fo
 | `get_login` | yes, unlocked | `itemId` | `{ id, name, username, password, totp: TotpCode\|null, uris: string[] }` |
 | `get_totp` | yes, unlocked | `itemId` | `TotpCode` |
 | `generate_password` | yes | `options?` (GeneratorOptions partial), `remember?: bool` | `string` – every option the request does not set comes from the app's default generator preset (see below); stored in the generator history if unlocked – unless `remember: false`: a preview, not stored, no user activity. The current extension sends `remember: false` on every request (extensions up to 2.0.0 only for page suggestions): the popup's own options in full, or no `options` / `{}` for the default preset |
-| `remember_generated` | yes, unlocked | `password` (1–1024 chars) | `null` – adds a password the user used from a preview (extension: copied in the popup, filled into a page from the popup / context menu / shortcut, a suggestion taken, saved in a new login) to the open vault's generator history; the newest entry is not added twice |
-| `save_login` | yes, unlocked | `name, url, username, password, sso?: SsoData` | `{ id }` (creates new login). `sso`: a "Sign in with Google / Apple / …" login – then `password` may be empty; without `sso` (or with an empty `sso.provider`) an empty password is `invalid_request`. Older apps ignore `sso` |
+| `remember_generated` | yes, unlocked | `password` (1–1024 chars), `vaultId?` | `null` – adds a password the user used from a preview (extension: copied in the popup, filled into a page from the popup / context menu / shortcut, a suggestion taken, saved in a new login) to the open vault's generator history; the newest entry is not added twice |
+| `save_login` | yes, unlocked | `vaultId?`, `name, url, username, password, sso?: SsoData` | `{ id }` (creates new login). `sso`: a "Sign in with Google / Apple / …" login – then `password` may be empty; without `sso` (or with an empty `sso.provider`) an empty password is `invalid_request`. Older apps ignore `sso` |
 | `update_password` | yes, unlocked | `itemId, password` | `{ id }` |
 | `check_login_password` | yes, unlocked | `itemId, password` | `bool` – whether `password` equals the stored password (the secret is never returned; used for the save/update prompt) |
 | `copy_field` | yes, unlocked | `itemId, field: "password"\|"totp"` | `{ remaining: number\|null }` – the **app** copies the field (seconds a TOTP code stays valid, `null` for passwords); the secret is not sent to the browser |
-| `copy_secret` | yes, unlocked | `text` (non-empty, e.g. a generated password) | `null` – copied by the app like `copy_field` |
+| `copy_secret` | yes, unlocked | `text` (non-empty, e.g. a generated password), `vaultId?` | `null` – copied by the app like `copy_field` |
 
 Pairing flow: the extension generates a random 6-digit `code`, displays it in
 its popup, and sends `pair { clientName, code }`. The app emits
@@ -4789,7 +4797,8 @@ The extension's security model and file roles are in
   (`rememberGenerated`, best effort: `locked` or the `invalid_request` of an
   app before 2.0.0 – it stored the preview already – are ignored) follows
   only a use: *Kopieren* in the popup (`popup:copy-generated`: `copy_secret`,
-  then `remember_generated`), *Ausfüllen* in the popup and the context menu /
+  then `remember_generated`, both bound to the preview’s vault ID so a switch
+  between requests cannot redirect history), *Ausfüllen* in the popup and the context menu /
   shortcut once a field took the password (`popup:fill-generated`,
   `generateInto`; nothing is remembered when no field filled), a suggestion's
   *Verwenden*, and *Login hinzufügen* saved with the password its wand put

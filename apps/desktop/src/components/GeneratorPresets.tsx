@@ -1,10 +1,8 @@
 import { useId, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { BUILTIN_PRESET_IDS, type GeneratorPreset, type GeneratorPresets } from "../lib/types";
 import { PRESET_NAME_MAX_CHARS } from "../lib/generatorRules";
 import { useT, type I18n } from "../i18n";
-import { classNames } from "../lib/utils";
-import { Button, Field } from "./Controls";
+import { Button, Field, Select, type SelectOption } from "./Controls";
 import { Modal } from "./Modal";
 
 /** True for the id of a built-in preset. */
@@ -55,45 +53,27 @@ export function PresetSelect({
   const { t } = useT();
   const label = (preset: GeneratorPreset) =>
     preset.id === presets?.defaultId ? `${presetName(t, preset)} ★` : presetName(t, preset);
+  const options: SelectOption<string>[] = presets
+    ? [
+        ...presets.builtin.map((preset) => ({ value: preset.id, label: label(preset), group: t("generator.presetGroupBuiltin") })),
+        ...presets.user.map((preset) => ({ value: preset.id, label: label(preset), group: t("generator.presetGroupUser") })),
+      ]
+    : [];
   return (
-    <div className={classNames("select-wrap", size === "sm" && "sm", className)}>
-      <select
-        id={id}
-        className="input"
-        value={value ?? ""}
-        disabled={!presets}
-        aria-label={id ? undefined : t("generator.preset")}
-        onChange={(e) => {
-          const preset = findPreset(presets, e.target.value);
-          if (preset) onSelect(preset);
-        }}
-      >
-        {value === null && (
-          <option value="" disabled>
-            {t("generator.presetCustom")}
-          </option>
-        )}
-        {presets && (
-          <optgroup label={t("generator.presetGroupBuiltin")}>
-            {presets.builtin.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {label(preset)}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {presets && presets.user.length > 0 && (
-          <optgroup label={t("generator.presetGroupUser")}>
-            {presets.user.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {label(preset)}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </select>
-      <ChevronDown aria-hidden />
-    </div>
+    <Select<string>
+      id={id}
+      value={value ?? ""}
+      options={options}
+      size={size}
+      className={className}
+      disabled={!presets}
+      placeholder={t("generator.presetCustom")}
+      ariaLabel={id ? undefined : t("generator.preset")}
+      onChange={(next) => {
+        const preset = findPreset(presets, next);
+        if (preset) onSelect(preset);
+      }}
+    />
   );
 }
 

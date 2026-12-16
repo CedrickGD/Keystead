@@ -127,6 +127,10 @@ export function useOutsideClick(
       const target = e.target as Node | null;
       if (!target) return;
       if (refsRef.current.some((r) => r.current?.contains(target))) return;
+      // A dropdown list, date picker or suggestion list lives in <body> (a
+      // portal), outside the element that opened it: using it must not
+      // close a popover or menu it was opened from.
+      if (target instanceof Element && target.closest("[data-portal-layer]")) return;
       handler.current();
     };
     document.addEventListener("mousedown", onDown, true);

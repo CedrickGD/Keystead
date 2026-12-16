@@ -52,7 +52,7 @@ export function CopyButton({
           timer.current = window.setTimeout(() => setDone(false), 1500);
         });
       }}
-      title={name}
+      data-tip={name}
       aria-label={name}
     >
       {done ? <Check /> : <Copy />}

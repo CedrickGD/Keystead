@@ -50,7 +50,8 @@ export function NewItemButton({ onNew, compact }: { onNew: (type: ItemType) => v
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        title={`${t("list.new")} (Ctrl+N)`}
+        data-tip={`${t("list.new")} (Ctrl+N)`}
+        aria-label={t("list.new")}
       >
         <Plus />
         {!compact && <span>{t("list.new")}</span>}
@@ -90,7 +91,8 @@ function SortButton({ sort, onSort }: { sort: SortKey; onSort: (sort: SortKey) =
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        title={t("list.sort")}
+        data-tip={t("list.sort")}
+        aria-label={t("list.sort")}
       >
         <ArrowUpDown />
         <span className="hide-narrow">{sort === "name" ? t("list.sortName") : t("list.sortUpdated")}</span>
@@ -306,7 +308,7 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
                       type="button"
                       className="icon-btn sm"
                       tabIndex={-1}
-                      title={t("common.copyNamed", { what: t("field.username") })}
+                      data-tip={t("common.copyNamed", { what: t("field.username") })}
                       aria-label={t("common.copyNamed", { what: t("field.username") })}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -321,7 +323,7 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
                       type="button"
                       className="icon-btn sm"
                       tabIndex={-1}
-                      title={t("common.copyNamed", { what: t("field.password") })}
+                      data-tip={t("common.copyNamed", { what: t("field.password") })}
                       aria-label={t("common.copyNamed", { what: t("field.password") })}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -346,7 +348,7 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
       <div className="list-header">
         <div className="list-header-row">
           {onMenu && (
-            <button type="button" className="icon-btn list-menu-btn" onClick={onMenu} aria-label={t("nav.openMenu")} title={t("nav.openMenu")}>
+            <button type="button" className="icon-btn list-menu-btn" onClick={onMenu} aria-label={t("nav.openMenu")} data-tip={t("nav.openMenu")}>
               <MenuIcon />
             </button>
           )}
@@ -389,7 +391,7 @@ export const ItemList = forwardRef<HTMLInputElement, ItemListProps>(function Ite
               className="btn btn-danger-ghost btn-sm"
               onClick={onEmptyTrash}
               disabled={totalInFilter === 0}
-              title={t("trash.empty")}
+              data-tip={t("trash.empty")}
             >
               <Trash2 />
               {t("trash.emptyShort")}

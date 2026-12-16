@@ -444,6 +444,7 @@
     .dropdown {
       background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
       padding: 6px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
       animation: ks-pop 120ms ease-out;
     }
     .dd-head {
@@ -1027,7 +1028,6 @@
     const button = el("button", kind === "suggest" ? "icon suggest" : "icon");
     button.type = "button";
     button.tabIndex = -1;
-    button.title = "Keystead";
     button.setAttribute("aria-label", kind === "suggest" ? t("csSuggestIconLabel") : t("csIconLabel"));
     button.append(logo());
     if (kind === "suggest") button.append(suggestBadge());
@@ -1344,7 +1344,6 @@
   function bubbleCloseButton(field) {
     const close = el("button", "btn btn-ghost btn-icon");
     close.type = "button";
-    close.title = t("csClose");
     close.setAttribute("aria-label", t("csClose"));
     close.append(closeIcon());
     close.addEventListener("click", (ev) => {
@@ -1375,7 +1374,6 @@
     const eye = el("button", "btn btn-ghost btn-icon");
     eye.type = "button";
     eye.setAttribute("aria-pressed", "false");
-    eye.title = t("csSuggestShow");
     eye.setAttribute("aria-label", t("csSuggestShow"));
     eye.append(eyeIcon(false));
     const box = el("div", "secret-box");
@@ -1396,7 +1394,6 @@
       current.revealed = !current.revealed;
       eye.setAttribute("aria-pressed", String(current.revealed));
       const label = current.revealed ? t("csSuggestHide") : t("csSuggestShow");
-      eye.title = label;
       eye.setAttribute("aria-label", label);
       eye.replaceChildren(eyeIcon(current.revealed));
       renderSecret(current);
@@ -1845,7 +1842,6 @@
     }
     const close = el("button", "btn btn-ghost btn-icon");
     close.type = "button";
-    close.title = t("csClose");
     close.setAttribute("aria-label", t("csClose"));
     close.append(closeIcon());
     close.addEventListener("click", (ev) => decide("dismiss", ev));

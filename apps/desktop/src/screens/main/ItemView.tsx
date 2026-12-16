@@ -166,7 +166,7 @@ function AttachmentRow({
           {image ? <ImageIcon /> : <FileText />}
         </div>
         <div className="attachment-main">
-          <div className="attachment-name selectable" title={attachment.name}>
+          <div className="attachment-name selectable" data-tip={attachment.name}>
             {attachment.name}
           </div>
           <div className="attachment-meta">
@@ -181,7 +181,7 @@ function AttachmentRow({
               onClick={preview.toggle}
               aria-busy={preview.loading}
               aria-pressed={shown}
-              title={previewLabel}
+              data-tip={previewLabel}
               aria-label={`${previewLabel}: ${attachment.name}`}
             >
               {shown ? <EyeOff /> : <Eye />}
@@ -192,7 +192,7 @@ function AttachmentRow({
               type="button"
               className="icon-btn"
               onClick={onSave}
-              title={t("attachments.save")}
+              data-tip={t("attachments.save")}
               aria-label={`${t("attachments.save")}: ${attachment.name}`}
             >
               <Download />
@@ -203,7 +203,7 @@ function AttachmentRow({
               type="button"
               className="icon-btn danger"
               onClick={onRemove}
-              title={t("attachments.remove")}
+              data-tip={t("attachments.remove")}
               aria-label={`${t("attachments.remove")}: ${attachment.name}`}
             >
               <Trash2 />
@@ -589,13 +589,13 @@ export function ItemView({
     <div className="detail" tabIndex={-1} data-detail-root>
       <header className="detail-header">
         {onBack && (
-          <button type="button" className="icon-btn detail-back" onClick={onBack} aria-label={t("common.back")} title={t("common.back")}>
+          <button type="button" className="icon-btn detail-back" onClick={onBack} aria-label={t("common.back")} data-tip={t("common.back")}>
             <ArrowLeft />
           </button>
         )}
         <Avatar name={item.name} type={item.type} size="lg" site={iconHost(item)} />
         <div className="detail-title">
-          <h1 className="selectable" title={item.name}>
+          <h1 className="selectable" data-tip={item.name}>
             {item.name}
           </h1>
           <div className="detail-chips">
@@ -617,7 +617,7 @@ export function ItemView({
               </span>
             )}
             {item.discord && (
-              <span className="chip" title={t("discord.chipTitle")}>
+              <span className="chip" data-tip={t("discord.chipTitle")}>
                 <Bot />
                 {t("discord.chip")}
               </span>
@@ -636,7 +636,7 @@ export function ItemView({
                   type="button"
                   className="chip chip-btn"
                   onClick={() => onOpenTag(tag)}
-                  title={t("tags.show", { name: tag })}
+                  data-tip={t("tags.show", { name: tag })}
                   aria-label={t("tags.show", { name: tag })}
                 >
                   <Tag />
@@ -645,7 +645,7 @@ export function ItemView({
               ),
             )}
             {item.attachments.length > 0 && (
-              <span className="chip" title={tp("attachments.count", item.attachments.length)}>
+              <span className="chip" data-tip={tp("attachments.count", item.attachments.length)}>
                 <Paperclip />
                 {item.attachments.length}
                 <span className="sr-only">{tp("attachments.count", item.attachments.length)}</span>
@@ -660,12 +660,12 @@ export function ItemView({
               className={`icon-btn ${item.favorite ? "on" : ""}`}
               onClick={onToggleFavorite}
               aria-pressed={item.favorite}
-              title={item.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
+              data-tip={item.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
               aria-label={item.favorite ? t("item.unfavorite") : t("item.makeFavorite")}
             >
               <Star fill={item.favorite ? "currentColor" : "none"} />
             </button>
-            <button type="button" className="btn btn-secondary edit-btn" onClick={onEdit} data-detail-primary title={t("common.edit")}>
+            <button type="button" className="btn btn-secondary edit-btn" onClick={onEdit} data-detail-primary data-tip={t("common.edit")} aria-label={t("common.edit")}>
               <Pencil />
               <span className="btn-label">{t("common.edit")}</span>
             </button>
@@ -677,7 +677,7 @@ export function ItemView({
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((o) => !o)}
-                title={t("common.more")}
+                data-tip={t("common.more")}
                 aria-label={t("common.more")}
               >
                 <MoreHorizontal />

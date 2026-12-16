@@ -1760,7 +1760,7 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
 
     case "session_state": {
       const vault = s.unlockedId ? s.vaults.get(s.unlockedId) : undefined;
-      const result: SessionState = { unlocked: Boolean(vault), vault: vault ? clone(vault.info) : null };
+      const result: SessionState = { unlocked: Boolean(vault), vault: vault ? clone(vault.info) : null, lockEpoch: 0 };
       return result;
     }
 
@@ -2113,6 +2113,13 @@ async function dispatch(command: string, args: Record<string, unknown>): Promise
     case "copy_text":
       await copyText(str(args, "text"), bool(args, "sensitive"));
       return null;
+    case "read_clipboard_text":
+      try {
+        return (await navigator.clipboard.readText()) || lastCopied;
+      } catch {
+        // The browser may refuse; the demo falls back to what it copied itself.
+        return lastCopied;
+      }
 
     case "health_report":
       return healthReport(openVault().data);

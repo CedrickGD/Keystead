@@ -683,10 +683,11 @@ async function generatePreview(rawOptions, { auto = false } = {}) {
  * it: not while locked, nor in older apps (`invalid_request`; they stored
  * the preview already).
  */
-async function rememberGenerated(password) {
+async function rememberGenerated(password, vaultId) {
   if (typeof password !== "string" || !password || password.length > GENERATED_MAX_CHARS) return false;
   try {
-    await call("remember_generated", { password });
+    if (!vaultId) return false;
+    await call("remember_generated", { password, vaultId });
     return true;
   } catch {
     return false;
@@ -728,7 +729,7 @@ async function suggestionUsed(msg, sender) {
   const issued = await store.takeSuggestion(tabId, await sha256Hex(password));
   if (!issued) return { remembered: false };
   if (pendingVaultState(issued, await store.getStatus()) === "stale") return { remembered: false };
-  return { remembered: await rememberGenerated(password) };
+  return { remembered: await rememberGenerated(password, issued.vaultId) };
 }
 
 // ---------------------------------------------------------------------------
@@ -910,6 +911,7 @@ async function handleSaveDecision(msg, sender) {
         await call("update_password", { itemId: pending.itemId, password: pending.password });
       } else if (pending.kind === "sso") {
         await call("save_login", {
+          vaultId: pending.vaultId,
           name: displayHost(pending.host),
           url: pending.origin,
           username: "",
@@ -918,6 +920,7 @@ async function handleSaveDecision(msg, sender) {
         });
       } else {
         await call("save_login", {
+          vaultId: pending.vaultId,
           name: displayHost(pending.host),
           url: pending.origin,
           username: pending.username,
@@ -1061,8 +1064,10 @@ const popupHandlers = {
   "popup:copy-generated": async (msg) => {
     const password = requireString(msg.password, GENERATED_MAX_CHARS);
     if (!password) throw new BridgeError("invalid_request");
-    await call("copy_secret", { text: password });
-    return { remembered: msg.remember === false ? true : await rememberGenerated(password) };
+    const vaultId = msg.vaultId || openVaultId(await store.getStatus());
+    if (!vaultId) throw new BridgeError("locked");
+    await call("copy_secret", { text: password, vaultId });
+    return { remembered: msg.remember === false ? true : await rememberGenerated(password, vaultId) };
   },
   // The user picked the login in the popup: explicit (see fillTab).
   "popup:fill": (msg) => fillTab(requireTabId(msg.tabId), requireString(msg.itemId, 200), { explicit: true }),
@@ -1074,8 +1079,9 @@ const popupHandlers = {
   "popup:fill-generated": async (msg) => {
     const tabId = requireTabId(msg.tabId);
     const password = requireString(msg.password, GENERATED_MAX_CHARS);
+    const vaultId = msg.vaultId || openVaultId(await store.getStatus());
     const result = await fillGenerated(tabId, await focusedFrameId(tabId), password, "focused");
-    return { ...result, remembered: msg.remember === false ? true : await rememberGenerated(password) };
+    return { ...result, remembered: msg.remember === false ? true : await rememberGenerated(password, vaultId) };
   },
   "popup:save-login": async (msg) => {
     const name = requireString(msg.name, 200).trim();
@@ -1086,9 +1092,11 @@ const popupHandlers = {
     const provider = msg.sso ? requireString(msg.sso.provider, 200).trim() : "";
     const sso = provider ? { provider: Sso.canonicalName(provider), account: requireString(msg.sso.account ?? "", 1024).trim(), organization: "" } : null;
     if (!name || (!password && !sso)) throw new BridgeError("invalid_request");
-    const result = await call("save_login", sso ? { name, url, username, password, sso } : { name, url, username, password });
+    const vaultId = msg.vaultId || openVaultId(await store.getStatus());
+    if (!vaultId) throw new BridgeError("locked");
+    const result = await call("save_login", { vaultId, name, url, username, password, ...(sso && { sso }) });
     // `generated`: the password is the generator's preview, taken into this new login.
-    if (msg.generated === true) await rememberGenerated(password);
+    if (msg.generated === true) await rememberGenerated(password, vaultId);
     refreshActiveTab().catch(() => undefined);
     return result;
   },
@@ -1235,8 +1243,10 @@ async function autofillCommand(tab) {
  */
 async function generateInto(tab, frameId, target) {
   if (!tab || tab.id === undefined || !parseWebUrl(tab.url)) return;
-  let password;
+  let password, vaultId;
   try {
+    vaultId = openVaultId(await refreshStatus());
+    if (!vaultId) throw new BridgeError("locked");
     password = await generatePreview(null);
   } catch (err) {
     const code = errorCode(err);
@@ -1250,7 +1260,7 @@ async function generateInto(tab, frameId, target) {
     toast(tab.id, "csNoField");
     return;
   }
-  await rememberGenerated(password);
+  if (!(await rememberGenerated(password, vaultId))) toast(tab.id, "csHistoryFailed");
 }
 
 chrome.commands.onCommand.addListener((command, tab) => {

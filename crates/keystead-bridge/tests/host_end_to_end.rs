@@ -176,7 +176,11 @@ impl VaultBackend for CoreBackend {
         Ok(password)
     }
 
-    fn remember_generated(&self, password: &str) -> Result<(), BridgeError> {
+    fn remember_generated(
+        &self,
+        password: &str,
+        _vault_id: Option<&str>,
+    ) -> Result<(), BridgeError> {
         self.with_vault(|v| Ok(v.add_generated_password(password)?))
     }
 
@@ -187,6 +191,7 @@ impl VaultBackend for CoreBackend {
         username: &str,
         password: &str,
         sso: Option<&keystead_core::model::SsoData>,
+        _vault_id: Option<&str>,
     ) -> Result<String, BridgeError> {
         self.with_vault(|v| {
             let mut item = VaultItem::new(ItemType::Login, name);

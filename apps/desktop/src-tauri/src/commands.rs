@@ -115,6 +115,7 @@ pub struct AppInfo {
 pub struct SessionState {
     unlocked: bool,
     vault: Option<VaultInfo>,
+    lock_epoch: u64,
 }
 
 #[cfg(desktop)]
@@ -191,7 +192,10 @@ pub async fn list_vaults(core: Shared<'_>) -> CmdResult<Vec<VaultInfo>> {
 #[tauri::command]
 pub async fn session_state(core: Shared<'_>) -> CmdResult<SessionState> {
     run(&core, false, |c| {
-        let vault = c.read(|v| v.info()).ok();
+        let (vault, lock_epoch) = {
+            let state = c.state();
+            (state.vault().ok().map(|v| v.info()), c.lock_epoch())
+        };
         if c.take_page_loaded() {
             let answered_vault = vault.as_ref().map(|v| v.id.clone());
             let c = Arc::clone(c);
@@ -217,6 +221,7 @@ pub async fn session_state(core: Shared<'_>) -> CmdResult<SessionState> {
         Ok(SessionState {
             unlocked: vault.is_some(),
             vault,
+            lock_epoch,
         })
     })
     .await
@@ -456,10 +461,40 @@ pub async fn totp_code(core: Shared<'_>, seed: String) -> CmdResult<TotpCode> {
 }
 
 #[tauri::command]
-pub async fn copy_text(core: Shared<'_>, text: String, sensitive: bool) -> CmdResult<()> {
+pub async fn copy_text(
+    core: Shared<'_>,
+    text: String,
+    sensitive: bool,
+    page_vault_id: Option<String>,
+    page_epoch: Option<u64>,
+) -> CmdResult<()> {
+    let received_at = core.lock_epoch();
     run(&core, true, move |c| {
         let text = zeroize::Zeroizing::new(text);
-        c.copy_to_clipboard(&text, sensitive)
+        if !sensitive {
+            return c.copy_to_clipboard(&text, false);
+        }
+        // A page may have queued the IPC before a lock or vault switch.
+        // The unlock and setup screens also copy secrets before opening a vault.
+        let epoch = if let Some(id) = page_vault_id {
+            c.state().page_vault(Some(&id))?;
+            page_epoch.ok_or(AppError::Locked)?
+        } else {
+            received_at
+        };
+        c.copy_to_clipboard_since(&text, true, Some(epoch))
+    })
+    .await
+}
+
+/// The clipboard's text for the UI's own text-field menu ("Einfügen"): the
+/// webview's clipboard API would show the browser's permission prompt.
+/// `None` when the clipboard holds no text.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn read_clipboard_text(core: Shared<'_>) -> CmdResult<Wiped<Option<String>>> {
+    run(&core, true, |_| {
+        Ok(Wiped(keystead_core::clipboard::read_text()?))
     })
     .await
 }

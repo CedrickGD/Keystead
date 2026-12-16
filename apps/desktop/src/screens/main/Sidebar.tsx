@@ -177,11 +177,11 @@ export function Sidebar({
         <Logo size={28} />
         <div className="sidebar-brand">
           <div className="sidebar-brand-name">Keystead</div>
-          <div className="sidebar-vault-name truncate" title={t("sidebar.vaultTitle", { name: vaultName })}>
+          <div className="sidebar-vault-name truncate" data-tip={t("sidebar.vaultTitle", { name: vaultName })}>
             <LockOpen aria-hidden />
             <span className="truncate">{vaultName}</span>
             {readOnly && (
-              <span className="chip sidebar-readonly" title={t("sidebar.readOnlyHint")}>
+              <span className="chip sidebar-readonly" data-tip={t("sidebar.readOnlyHint")}>
                 {t("sidebar.readOnly")}
                 <span className="sr-only">: {t("sidebar.readOnlyHint")}</span>
               </span>
@@ -192,7 +192,7 @@ export function Sidebar({
           type="button"
           className="icon-btn"
           onClick={onLock}
-          title={`${t("sidebar.lock")} (Ctrl+L)`}
+          data-tip={`${t("sidebar.lock")} (Ctrl+L)`}
           aria-label={t("sidebar.lock")}
         >
           <Lock />
@@ -234,7 +234,7 @@ export function Sidebar({
                 type="button"
                 className="icon-btn sm nav-section-action"
                 onClick={() => setEditing("new")}
-                title={t("folder.new")}
+                data-tip={t("folder.new")}
                 aria-label={t("folder.new")}
               >
                 <FolderPlus />
@@ -272,7 +272,7 @@ export function Sidebar({
                       type="button"
                       className="icon-btn sm"
                       onClick={() => setEditing(folder.id)}
-                      title={t("folder.rename")}
+                      data-tip={t("folder.rename")}
                       aria-label={t("folder.renameNamed", { name: folder.name })}
                     >
                       <Pencil />
@@ -281,7 +281,7 @@ export function Sidebar({
                       type="button"
                       className="icon-btn sm danger"
                       onClick={() => onDeleteFolder(folder)}
-                      title={t("folder.delete")}
+                      data-tip={t("folder.delete")}
                       aria-label={t("folder.deleteNamed", { name: folder.name })}
                     >
                       <Trash2 />
@@ -343,7 +343,7 @@ export function Sidebar({
                       type="button"
                       className="icon-btn sm"
                       onClick={() => setEditingTag(tag)}
-                      title={t("tags.rename")}
+                      data-tip={t("tags.rename")}
                       aria-label={t("tags.renameNamed", { name: tag })}
                     >
                       <Pencil />
@@ -352,7 +352,7 @@ export function Sidebar({
                       type="button"
                       className="icon-btn sm danger"
                       onClick={() => onDeleteTag(tag)}
-                      title={t("tags.delete")}
+                      data-tip={t("tags.delete")}
                       aria-label={t("tags.deleteNamed", { name: tag })}
                     >
                       <Trash2 />

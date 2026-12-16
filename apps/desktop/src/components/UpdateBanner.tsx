@@ -89,7 +89,7 @@ export function UpdateBanner() {
             <Button size="sm" variant="primary" onClick={() => void install()}>
               {t("common.retry")}
             </Button>
-            <button type="button" className="icon-btn sm" onClick={dismiss} aria-label={t("common.close")} title={t("common.close")}>
+            <button type="button" className="icon-btn sm" onClick={dismiss} aria-label={t("common.close")} data-tip={t("common.close")}>
               <X />
             </button>
           </div>

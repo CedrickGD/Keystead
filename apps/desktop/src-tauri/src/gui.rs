@@ -176,6 +176,8 @@ fn build_app(background: bool, after_update: bool) -> tauri::Result<tauri::App> 
             commands::password_strength,
             commands::totp_code,
             commands::copy_text,
+            #[cfg(desktop)]
+            commands::read_clipboard_text,
             commands::health_report,
             #[cfg(desktop)]
             commands::change_master_password,
@@ -690,6 +692,7 @@ mod tests {
         assert!(activity.contains("FLAG_SECURE"));
         assert!(activity.contains("allowFileAccess = false"));
         assert!(activity.contains("allowContentAccess = false"));
+        assert!(activity.contains("View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS"));
         assert!(activity.contains("keystead:back"));
         assert!(activity.contains("moveTaskToBack(true)"));
         // Edge-to-edge: the webview's parent is padded by the system bars,

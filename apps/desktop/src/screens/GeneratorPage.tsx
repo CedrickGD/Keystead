@@ -88,7 +88,7 @@ function HistoryRow({ entry }: { entry: GeneratedPasswordInfo }) {
             {MASK}
           </span>
         )}
-        <span className="gen-history-time" title={formatDateTime(entry.createdAt)}>
+        <span className="gen-history-time" data-tip={formatDateTime(entry.createdAt)}>
           {formatRelative(entry.createdAt)}
         </span>
       </div>
@@ -97,7 +97,7 @@ function HistoryRow({ entry }: { entry: GeneratedPasswordInfo }) {
         className="icon-btn"
         onClick={secret.toggle}
         aria-busy={secret.loading}
-        title={toggleLabel}
+        data-tip={toggleLabel}
         aria-label={`${toggleLabel}: ${label}`}
         aria-pressed={shown}
       >
@@ -227,8 +227,9 @@ export function GeneratorPage() {
       // After the input's own Enter handler has committed its value.
       window.setTimeout(() => void generateLatest.current(), 0);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Handle the app shortcut before the window suppresses WebView defaults.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const copyLabel = preview?.options.kind === "passphrase" ? t("generator.passphrase") : t("field.password");
@@ -362,7 +363,7 @@ export function GeneratorPage() {
         <section className="card gen-hero" aria-label={t("generator.generate")}>
           {preview ? (
             <div className="gen-value selectable" aria-live="polite">
-              <PasswordText value={preview.value} />
+              <PasswordText value={preview.value} copyPreview={copyPreview} />
             </div>
           ) : (
             <div className="gen-empty">
@@ -389,7 +390,7 @@ export function GeneratorPage() {
               variant={preview ? "secondary" : "primary"}
               onClick={() => void generate()}
               disabled={!ready || Boolean(issue)}
-              title={shortcut}
+              data-tip={shortcut}
               icon={preview ? <RefreshCw className={spinning ? "spin-once" : ""} /> : <WandSparkles />}
             >
               {preview ? t("generator.regenerate") : t("generator.generateShort")}
@@ -434,7 +435,7 @@ export function GeneratorPage() {
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
                     aria-label={t("generator.presetActions")}
-                    title={t("generator.presetActions")}
+                    data-tip={t("generator.presetActions")}
                     disabled={!presets}
                   >
                     <MoreHorizontal />
@@ -519,7 +520,7 @@ export function GeneratorPage() {
                       )}
                     </>
                   ) : isDefault ? (
-                    <span className="gen-default" title={t("generator.presetDefaultHint")}>
+                    <span className="gen-default" data-tip={t("generator.presetDefaultHint")}>
                       <Star size={13} aria-hidden />
                       {t("generator.presetIsDefault")}
                     </span>
@@ -528,7 +529,7 @@ export function GeneratorPage() {
                       type="button"
                       className="link-btn"
                       onClick={() => void makeDefault(current)}
-                      title={t("generator.presetDefaultHint")}
+                      data-tip={t("generator.presetDefaultHint")}
                     >
                       <Star size={13} />
                       {t("generator.presetMakeDefault")}

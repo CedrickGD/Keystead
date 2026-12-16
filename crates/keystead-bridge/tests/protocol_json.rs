@@ -98,12 +98,21 @@ fn every_request_type_parses() {
         (
             r#"{"id":"1","type":"remember_generated","password":"Gen-pw-1!"}"#,
             Payload::RememberGenerated {
+                vault_id: None,
+                password: Zeroizing::new("Gen-pw-1!".into()),
+            },
+        ),
+        (
+            r#"{"id":"1","vaultId":"v1","type":"remember_generated","password":"Gen-pw-1!"}"#,
+            Payload::RememberGenerated {
+                vault_id: Some("v1".into()),
                 password: Zeroizing::new("Gen-pw-1!".into()),
             },
         ),
         (
             r#"{"id":"1","type":"save_login","name":"GitHub","url":"https://github.com","username":"me","password":"pw"}"#,
             Payload::SaveLogin {
+                vault_id: None,
                 name: "GitHub".into(),
                 url: "https://github.com".into(),
                 username: "me".into(),
@@ -142,6 +151,14 @@ fn every_request_type_parses() {
         (
             r#"{"id":"1","type":"copy_secret","text":"pw"}"#,
             Payload::CopySecret {
+                vault_id: None,
+                text: Zeroizing::new("pw".into()),
+            },
+        ),
+        (
+            r#"{"id":"1","vaultId":"v1","type":"copy_secret","text":"pw"}"#,
+            Payload::CopySecret {
+                vault_id: Some("v1".into()),
                 text: Zeroizing::new("pw".into()),
             },
         ),

@@ -18,6 +18,14 @@ export const PASSWORD_MIN_LEN = 4;
 export const PASSWORD_MAX_LEN = 128;
 export const PASSPHRASE_MIN_WORDS = 3;
 export const PASSPHRASE_MAX_WORDS = 20;
+
+/** Number inputs accept exponents. Parse the entire value before applying the generator limits. */
+export function generatorCount(text, min, max, previous) {
+  const value = Number(text);
+  if (!text.trim() || !Number.isInteger(value)) return previous;
+  return Math.min(max, Math.max(min, value));
+}
+
 export const SEPARATOR_MAX_CHARS = 8;
 /** Longest accepted `symbolSet` / `exclude` input (characters, before duplicates are removed). */
 export const CHARSET_INPUT_MAX_CHARS = 256;

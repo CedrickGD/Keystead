@@ -2,6 +2,8 @@
 
 :root {
   color-scheme: light;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue",
     Arial, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", Inter, system-ui, -apple-system,
@@ -584,7 +586,8 @@ code {
   box-shadow: var(--focus-ring);
 }
 
-.input.invalid {
+.input.invalid,
+.input[aria-invalid="true"] {
   border-color: var(--danger-text);
 }
 
@@ -636,37 +639,52 @@ code {
   text-align: left;
 }
 
-/* Vault selector (locked, several vaults): a native <select> in the look of the inputs. */
-
-.select-wrap {
-  position: relative;
-}
-
-.select-wrap select {
-  appearance: none;
-  padding: 0 36px;
+/* The unlock form uses the same vault menu as the header. */
+.vault-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 600;
-  text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.select-wrap select:disabled {
+.vault-select:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
-.select-wrap .ico {
-  position: absolute;
-  top: 50%;
-  left: 11px;
-  transform: translateY(-50%);
+.vault-select .ico {
+  flex: none;
   color: var(--text-3);
-  pointer-events: none;
 }
 
-.select-wrap .chevron {
-  left: auto;
-  right: 11px;
+.vault-select .vault-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.vault-select-wrap > .menu {
+  left: 0;
+  right: 0;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: 132px;
+}
+
+.popup-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: calc(100vw - 12px);
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 /* The vault a form unlocks (one vault, or switching) */
@@ -785,7 +803,8 @@ code {
   transition: transform var(--dur) var(--ease);
 }
 
-.vault-switch[aria-expanded="true"] .chevron {
+.vault-switch[aria-expanded="true"] .chevron,
+.vault-select[aria-expanded="true"] .chevron {
   transform: rotate(180deg);
 }
 
@@ -1466,6 +1485,7 @@ code {
 }
 
 .gen-output {
+  white-space: break-spaces;
   flex: 1;
   min-width: 0;
   font: 500 15.5px/1.45 var(--font-mono);
@@ -1681,9 +1701,29 @@ code {
 }
 
 .opt-range input[type="range"] {
+  appearance: none;
   width: 100%;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.opt-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--border-strong) var(--fill));
+}
+
+.opt-range input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
 }
 
 .num {
@@ -1704,6 +1744,21 @@ code {
 
 .num:disabled {
   opacity: 0.45;
+}
+
+.num[type="number"] {
+  appearance: textfield;
+}
+
+.num::-webkit-inner-spin-button,
+.num::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
 }
 
 /* "Weitere Optionen": a fold inside the options panel. */
@@ -1794,19 +1849,17 @@ code {
   letter-spacing: normal;
 }
 
-.select-sm {
-  height: 30px;
-  padding: 0 6px;
-  border: 1px solid var(--border-input);
-  border-radius: 7px;
-  background: var(--bg-input);
-  outline: none;
-  cursor: pointer;
+.wordlist-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
-.select-sm:focus {
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
+.wordlist-options .chip {
+  min-width: 0;
+  padding-inline: 8px;
+  font-family: var(--font);
 }
 
 /* Switch */

@@ -22,6 +22,7 @@
         "center": true,
         "visible": false,
         "contentProtected": true,
+        "generalAutofillEnabled": false,
         "create": false
       }
     ],

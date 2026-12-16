@@ -8,6 +8,7 @@
 import { t, uiLanguage } from "./lib/i18n.js";
 import { icon, logo } from "./lib/icons.js";
 import { createApi } from "./lib/popup-api.js";
+import { loginWebsite } from "./lib/sites.js";
 import "./lib/sso.js"; // classic script: defines globalThis.KeysteadSso
 import {
   CHARSET_INPUT_MAX_CHARS,
@@ -22,6 +23,7 @@ import {
   SEPARATOR_MAX_CHARS,
   entropyBits,
   entropyScore,
+  generatorCount,
   generatorIssue,
   olderAppIssue,
   requestOptions,
@@ -86,7 +88,7 @@ function h(tag, props = {}, ...children) {
 function button(label, { kind = "secondary", iconName, onclick, type = "button", wide = false, title } = {}) {
   return h(
     "button",
-    { class: `btn btn-${kind}${wide ? " wide" : ""}`, type, onclick, title },
+    { class: `btn btn-${kind}${wide ? " wide" : ""}`, type, onclick, "data-tip": title },
     iconName ? icon(iconName) : null,
     h("span", { text: label }),
   );
@@ -101,7 +103,7 @@ function svg(tag, attrs = {}) {
 }
 
 function iconButton(name, label, onclick, size = "") {
-  return h("button", { class: `icon-btn ${size}`.trim(), type: "button", title: label, "aria-label": label, onclick }, icon(name));
+  return h("button", { class: `icon-btn ${size}`.trim(), type: "button", "data-tip": label, "aria-label": label, onclick }, icon(name));
 }
 
 /** Shows a spinner in a button while an action runs. */
@@ -167,24 +169,69 @@ function skeletonList(rows = 2) {
   );
 }
 
+// The generator owns the history bookkeeping for a full preview. Other
+// selections use the same protected clipboard without adding a history entry.
+const previewCopies = new WeakMap();
+
+function protectClipboard(event) {
+  const field = event.target instanceof HTMLInputElement ? event.target : null;
+  if (field) {
+    if (!field.classList.contains("secret")) return;
+    event.preventDefault();
+    if (field.type === "password") return;
+    // The master password must never be sent to a clipboard command.
+    if (field.id === "master") {
+      toast(t("masterCopyBlocked"), "error");
+      return;
+    }
+    const { selectionStart: start, selectionEnd: end, value } = field;
+    const selected = value.slice(start, end);
+    if (!selected) return;
+    void guarded(async () => {
+      await api.copyGenerated(selected, false, field.dataset.vaultId);
+      if (event.type === "cut" && document.activeElement === field && field.value === value &&
+          field.selectionStart === start && field.selectionEnd === end && field.type === "text") {
+        document.execCommand("delete");
+      }
+      toast(t("copied"));
+    });
+    return;
+  }
+  const output = document.querySelector(".gen-output");
+  const selection = document.getSelection();
+  if (!output || !selection?.rangeCount || !selection.getRangeAt(0).intersectsNode(output)) return;
+  event.preventDefault();
+  const text = selection.toString();
+  if (!text) return;
+  if (text === output.textContent) {
+    void previewCopies.get(output)?.();
+  } else {
+    void guarded(async () => {
+      await api.copyGenerated(text, false, output.dataset.vaultId);
+      toast(t("copied"));
+    });
+  }
+}
+
 /** Password input with show/hide toggle (and optional extra buttons). */
 function secretInput(props, extraButtons = []) {
   const input = h("input", { type: "password", class: "input secret", spellcheck: "false", autocomplete: "off", ...props });
-  const toggle = iconButton("eye", t("showPassword"), () => {
-    const show = input.type === "password";
+  const toggle = iconButton("eye", t("showPassword"), () => setVisible(input.type === "password"));
+  toggle.setAttribute("aria-pressed", "false");
+  function setVisible(show) {
     input.type = show ? "text" : "password";
     toggle.replaceChildren(icon(show ? "eyeOff" : "eye"));
-    toggle.title = show ? t("hidePassword") : t("showPassword");
-    toggle.setAttribute("aria-label", toggle.title);
-  });
-  toggle.tabIndex = -1;
+    toggle.dataset.tip = show ? t("hidePassword") : t("showPassword");
+    toggle.setAttribute("aria-label", toggle.dataset.tip);
+    toggle.setAttribute("aria-pressed", String(show));
+  }
   const wrap = h(
     "div",
     { class: extraButtons.length ? "input-wrap two" : "input-wrap" },
     input,
     h("div", { class: "input-actions" }, toggle, ...extraButtons),
   );
-  return { input, wrap };
+  return { input, wrap, setVisible };
 }
 
 // ---------------------------------------------------------------------------
@@ -267,8 +314,10 @@ let mountSeq = 0;
 
 /** Notice about a newer extension version the app delivers (shown above every screen), or null. */
 let extensionNotice = null;
+let dismissPopupTooltip = () => {};
 
 function mount(node, name) {
+  dismissPopupTooltip();
   if (name !== "pairing") {
     stopPairingWatch?.();
     stopPairingWatch = null;
@@ -310,7 +359,7 @@ function setExtensionUpdate(update) {
       ? h(
           "div",
           { class: "ext-update-path" },
-          h("code", { text: dir, title: dir }),
+          h("code", { text: dir, "data-tip": dir }),
           iconButton("copy", t("extUpdateCopyPath"), () =>
             api
               .copy(dir)
@@ -647,7 +696,7 @@ async function preselectedVault(list) {
 }
 
 function vaultChip(name) {
-  return h("div", { class: "vault-chip", title: name }, icon("vault"), h("span", { text: name }));
+  return h("div", { class: "vault-chip", "data-tip": name }, icon("vault"), h("span", { text: name }));
 }
 
 /** Locked: the master password form, with a vault selector if the app has several vaults. */
@@ -691,23 +740,21 @@ function renderUnlock({ vaults, selected, error = null, switching = null }) {
     errorNode.textContent = text;
     errorNode.hidden = false;
     input.classList.toggle("invalid", invalid);
+    input.setAttribute("aria-invalid", String(invalid));
   };
 
   let select = null;
+  let chosenVault = selected ?? vaults[0] ?? null;
   if (!switching && vaults.length > 1) {
-    select = h(
-      "select",
-      { id: "vault", class: "input" },
-      vaults.map((v) => h("option", { value: v.id, text: v.name })),
-    );
-    select.value = selected?.id ?? vaults[0].id;
-    select.addEventListener("change", () => {
+    select = vaultSwitcher(vaults, chosenVault, (vault) => {
+      chosenVault = vault;
       errorNode.hidden = true;
       input.classList.remove("invalid");
-    });
+      input.removeAttribute("aria-invalid");
+    }, { id: "vault", label: t("vault") });
   }
-  const vaultId = () => (select ? select.value : selected?.id ?? null);
-  const vaultName = () => (select ? select.selectedOptions[0]?.textContent : selected?.name) || null;
+  const vaultId = () => chosenVault?.id ?? null;
+  const vaultName = () => chosenVault?.name ?? null;
 
   const form = h(
     "form",
@@ -721,9 +768,10 @@ function renderUnlock({ vaults, selected, error = null, switching = null }) {
           return;
         }
         setBusy(submit, true);
-        if (select) select.disabled = true;
+        if (select) select.firstElementChild.disabled = true;
         errorNode.hidden = true;
         input.classList.remove("invalid");
+        input.removeAttribute("aria-invalid");
         try {
           const result = await api.unlock(password, vaultId());
           input.value = "";
@@ -731,7 +779,7 @@ function renderUnlock({ vaults, selected, error = null, switching = null }) {
           showUnlocked({ state: "unlocked", vaultName: result?.vaultName || vaultName(), vaultId: result?.vaultId ?? null });
         } catch (err) {
           setBusy(submit, false);
-          if (select) select.disabled = false;
+          if (select) select.firstElementChild.disabled = false;
           if (err?.code === "wrong_password") {
             // The selection stays; with a switch the open vault stays unlocked.
             showError(t("wrongPassword"), true);
@@ -759,7 +807,7 @@ function renderUnlock({ vaults, selected, error = null, switching = null }) {
             "div",
             { class: "field" },
             h("label", { for: "vault", text: t("vault") }),
-            h("div", { class: "select-wrap" }, icon("vault"), select, icon("chevron", "ico chevron")),
+            select,
           ),
           h("div", { class: "field" }, h("label", { for: "master", text: t("masterPassword") }), wrap),
         ]
@@ -816,7 +864,7 @@ function showUnlocked(status, initialTab = "page") {
   };
 
   // Becomes a vault switcher once the app reports more than one vault (setupVaultSwitcher).
-  const vaultNameNode = h("div", { class: "vault-name", text: ctx.vaultName, title: ctx.vaultName });
+  const vaultNameNode = h("div", { class: "vault-name", text: ctx.vaultName, "data-tip": ctx.vaultName });
   const header = h(
     "header",
     { class: "topbar" },
@@ -938,7 +986,7 @@ function showUnlocked(status, initialTab = "page") {
     const progress = node.querySelector(".progress");
     const label = node.querySelector(".totp-sec");
     if (!timer) {
-      node.title = t("copyTotp");
+      node.dataset.tip = t("copyTotp");
       node.setAttribute("aria-label", t("copyTotp"));
       progress.style.strokeDashoffset = RING_LENGTH.toFixed(2);
       return;
@@ -951,8 +999,8 @@ function showUnlocked(status, initialTab = "page") {
     progress.style.transition = remaining === timer.period || node.dataset.shown !== "1" ? "none" : "";
     progress.style.strokeDashoffset = (RING_LENGTH * (1 - remaining / timer.period)).toFixed(2);
     node.dataset.shown = "1";
-    node.title = t("totpCountdown", String(remaining));
-    node.setAttribute("aria-label", node.title);
+    node.dataset.tip = t("totpCountdown", String(remaining));
+    node.setAttribute("aria-label", node.dataset.tip);
   }
 
   function updateRings() {
@@ -1049,15 +1097,15 @@ function showUnlocked(status, initialTab = "page") {
       h(
         "div",
         { class: "row-text" },
-        h("div", { class: "row-name", text: item.name || item.subtitle || "—", title: item.name }),
+        h("div", { class: "row-name", text: item.name || item.subtitle || "—", "data-tip": item.name }),
         item.sso
           ? h(
               "div",
-              { class: "row-sub row-sso", title: t("ssoWith", [item.sso]) },
+              { class: "row-sub row-sso", "data-tip": t("ssoWith", [item.sso]) },
               Sso.logo(item.sso, 12),
               h("span", { text: item.subtitle ? `${item.sso} · ${item.subtitle}` : t("ssoWith", [item.sso]) }),
             )
-          : h("div", { class: "row-sub", text: item.subtitle || t("noUsername"), title: item.subtitle }),
+          : h("div", { class: "row-sub", text: item.subtitle || t("noUsername"), "data-tip": item.subtitle }),
       ),
       canFill ? copyButtons : null,
       actions,
@@ -1089,10 +1137,10 @@ function showUnlocked(status, initialTab = "page") {
         h(
           "div",
           { class: "site-text" },
-          h("div", { class: "site-host", text: info.host, title: info.url }),
+          h("div", { class: "site-host", text: info.host, "data-tip": info.url }),
           h("div", { class: "site-count", text: count === null ? "…" : count === 1 ? t("loginCountOne") : t("loginCount", String(count)) }),
         ),
-        info.insecure ? null : h("span", { class: "secure", title: t("secureConnection") }, icon("shield")),
+        info.insecure ? null : h("span", { class: "secure", "data-tip": t("secureConnection"), "aria-label": t("secureConnection") }, icon("shield")),
       ),
     );
     if (info.insecure) content.append(h("div", { class: "notice warning" }, icon("alert"), h("span", { text: t("insecurePage") })));
@@ -1210,6 +1258,7 @@ function showUnlocked(status, initialTab = "page") {
 
     const source = h("div", { class: "gen-source" });
     const output = h("div", { class: "gen-output", "aria-live": "polite" });
+    previewCopies.set(output, copyPreview);
     const regenerateButton = iconButton("refresh", t("regenerate"), () => generate());
     const box = h("div", { class: "gen-box" });
     const previewNote = h("p", { class: "gen-meta", hidden: true, text: t("genPreviewNote") });
@@ -1217,7 +1266,7 @@ function showUnlocked(status, initialTab = "page") {
     const kindSeg = h("div", { class: "seg", role: "group", "aria-label": t("genKind") });
     const controls = h("div", { class: "panel" });
     const issueNode = h("p", { class: "field-error gen-issue", role: "alert", hidden: true });
-    const meta = h("p", { class: "gen-meta", title: t("genEntropyHint"), hidden: true });
+    const meta = h("p", { class: "gen-meta", "data-tip": t("genEntropyHint"), hidden: true });
     content.append(source, box, previewNote, staleNote, kindSeg, controls, issueNode, meta);
 
     const generateButton = button(t("genGenerate"), { kind: "primary", iconName: "wand", wide: true, onclick: () => generate() });
@@ -1320,16 +1369,20 @@ function showUnlocked(status, initialTab = "page") {
       const number = h("input", { class: "num", type: "number", min, max, "aria-label": label });
       range.value = String(own[key]);
       number.value = String(own[key]);
+      const paintRange = () => range.style.setProperty("--fill", `${(Number(range.value) - min) / (max - min) * 100}%`);
+      paintRange();
       range.addEventListener("input", () => {
         number.value = range.value;
         own[key] = Number(range.value);
+        paintRange();
         changed();
       });
       number.addEventListener("change", () => {
-        const value = clamp(Number.parseInt(number.value, 10), min, max);
+        const value = generatorCount(number.value, min, max, own[key]);
         number.value = String(value);
         range.value = String(value);
         own[key] = value;
+        paintRange();
         changed();
       });
       return h("div", { class: "opt opt-range" }, h("span", { class: "opt-label", text: label }), number, range);
@@ -1342,7 +1395,7 @@ function showUnlocked(status, initialTab = "page") {
           type: "button",
           class: "chip",
           text: CHARSET_LABELS[key],
-          title: t(key),
+          "data-tip": t(key),
           "aria-label": t(key),
           "aria-pressed": String(own[key] === true),
           onclick: (ev) => {
@@ -1400,9 +1453,8 @@ function showUnlocked(status, initialTab = "page") {
         const input = h("input", { class: "num", type: "number", min: 0, max: PASSWORD_MAX_LEN, "aria-label": t(MIN_LABEL_KEYS[cls]) });
         input.value = String(own[key]);
         const apply = (commit) => {
-          const parsed = Number.parseInt(input.value, 10);
-          if (!commit && !(Number.isInteger(parsed) && parsed >= 0 && parsed <= PASSWORD_MAX_LEN)) return;
-          const value = clamp(parsed, 0, PASSWORD_MAX_LEN);
+          const value = generatorCount(input.value, 0, PASSWORD_MAX_LEN, own[key]);
+          if (!commit && input.valueAsNumber !== value) return;
           if (commit) input.value = String(value);
           own[key] = value;
           changed();
@@ -1410,7 +1462,7 @@ function showUnlocked(status, initialTab = "page") {
         input.addEventListener("input", () => apply(false));
         input.addEventListener("change", () => apply(true));
         minInputs[cls] = input;
-        return h("label", { class: "min-cell", title: t(MIN_LABEL_KEYS[cls]) }, h("span", { class: "min-label", text: CHARSET_LABELS[cls] }), input);
+        return h("label", { class: "min-cell", "data-tip": t(MIN_LABEL_KEYS[cls]) }, h("span", { class: "min-label", text: CHARSET_LABELS[cls] }), input);
       });
       return h("div", { class: "opt opt-stack" }, h("span", { class: "opt-label", text: t("genMinimums") }), h("div", { class: "min-grid" }, cells));
     }
@@ -1477,18 +1529,22 @@ function showUnlocked(status, initialTab = "page") {
     }
 
     function wordlistOption() {
-      const select = h(
-        "select",
-        { class: "select-sm", "aria-label": t("genWordlist") },
-        h("option", { value: "en", text: t("genWordlistEn") }),
-        h("option", { value: "de", text: t("genWordlistDe") }),
-      );
-      select.value = own.wordlist;
-      select.addEventListener("change", () => {
-        own.wordlist = select.value === "de" ? "de" : "en";
-        changed();
-      });
-      return h("label", { class: "opt" }, h("span", { class: "opt-label", text: t("genWordlist") }), select);
+      const choices = [["en", t("genWordlistEn")], ["de", t("genWordlistDe")]];
+      const buttons = choices.map(([value, label]) => h("button", {
+        type: "button",
+        class: "chip",
+        text: label,
+        "aria-pressed": String(own.wordlist === value),
+        onclick: () => {
+          own.wordlist = value;
+          buttons.forEach((button, index) => {
+            button.setAttribute("aria-pressed", String(choices[index][0] === value));
+          });
+          changed();
+        },
+      }));
+      const group = h("div", { class: "wordlist-options", role: "group", "aria-label": t("genWordlist") }, buttons);
+      return h("div", { class: "opt" }, h("span", { class: "opt-label", text: t("genWordlist") }), group);
     }
 
     function changed() {
@@ -1544,6 +1600,7 @@ function showUnlocked(status, initialTab = "page") {
       if (generating || blocker()) return;
       const mine = ++seq;
       const sourceKey = currentSource();
+      const originVault = ctx.vaultId;
       const kind = own ? own.kind : "preset";
       // "Generieren" makes way for the preview: its focus moves to "Neu generieren".
       const moveFocus = document.activeElement === generateButton;
@@ -1556,6 +1613,7 @@ function showUnlocked(status, initialTab = "page") {
         const next = await api.generate(own ? { ...own } : {});
         if (mine !== seq || !box.isConnected) return;
         preview = next;
+        output.dataset.vaultId = originVault || ctx.vaultId || "";
         previewRemembered = false;
         previewSource = sourceKey;
         previewKind = kind;
@@ -1577,7 +1635,7 @@ function showUnlocked(status, initialTab = "page") {
       if (!preview) return undefined;
       const password = preview;
       return guarded(async () => {
-        const result = await api.copyGenerated(password, !previewRemembered);
+        const result = await api.copyGenerated(password, !previewRemembered, output.dataset.vaultId);
         if (result?.remembered && preview === password) previewRemembered = true;
         toast(t(result?.remembered ? "genCopiedRemembered" : "copied"));
       });
@@ -1588,7 +1646,7 @@ function showUnlocked(status, initialTab = "page") {
       setBusy(btn, true);
       try {
         if (!ctx.tabInfo?.web) throw Object.assign(new Error("no_field"), { code: "no_field" });
-        await api.fillGenerated(ctx.tabInfo.tabId, preview, !previewRemembered);
+        await api.fillGenerated(ctx.tabInfo.tabId, preview, !previewRemembered, output.dataset.vaultId);
         if (api.demo) toast(t("insertedPassword"));
         else api.close();
       } catch (err) {
@@ -1656,7 +1714,7 @@ function showUnlocked(status, initialTab = "page") {
     ctx.vaultName = open.name;
     if (list.vaults.length < 2) {
       vaultNameNode.textContent = open.name;
-      vaultNameNode.title = open.name;
+      vaultNameNode.dataset.tip = open.name;
       return;
     }
     vaultNameNode.replaceWith(vaultSwitcher(list.vaults, open, showSwitch));
@@ -1682,21 +1740,24 @@ function showUnlocked(status, initialTab = "page") {
  * checked; picking another calls `onPick(vault)`. Keyboard: Enter/Space/↓ open, ↑/↓/Home/End
  * move, Esc closes.
  */
-function vaultSwitcher(vaults, open, onPick) {
+function vaultSwitcher(vaults, open, onPick, field) {
+  const name = h("span", { class: "vault-name", text: open.name });
   const trigger = h(
     "button",
     {
-      class: "vault-switch",
+      id: field?.id,
+      class: field ? "input vault-select" : "vault-switch",
       type: "button",
-      title: t("switchVault"),
+      "data-tip": field ? undefined : t("switchVault"),
       "aria-haspopup": "menu",
       "aria-expanded": "false",
-      "aria-label": t("switchVaultLabel", open.name),
+      "aria-label": field ? `${field.label}: ${open.name}` : t("switchVaultLabel", open.name),
     },
-    h("span", { class: "vault-name", text: open.name }),
+    field ? icon("vault") : null,
+    name,
     icon("chevron", "ico chevron"),
   );
-  const wrap = h("div", { class: "vault-switcher" }, trigger);
+  const wrap = h("div", { class: field ? "vault-switcher vault-select-wrap" : "vault-switcher" }, trigger);
   let menu = null;
 
   const items = () => [...menu.querySelectorAll('[role="menuitemradio"]')];
@@ -1727,10 +1788,16 @@ function vaultSwitcher(vaults, open, onPick) {
             role: "menuitemradio",
             "aria-checked": String(checked),
             tabindex: "-1",
-            title: vault.name,
+            "data-tip": vault.name,
             onclick: () => {
-              close(checked);
-              if (!checked) onPick(vault);
+              close(checked || Boolean(field));
+              if (checked) return;
+              if (field) {
+                open = vault;
+                name.textContent = vault.name;
+                trigger.setAttribute("aria-label", `${field.label}: ${vault.name}`);
+              }
+              onPick(vault);
             },
           },
           h("span", { class: "menu-check", "aria-hidden": "true" }, checked ? icon("check") : null),
@@ -1746,9 +1813,10 @@ function vaultSwitcher(vaults, open, onPick) {
       else if (ev.key === "ArrowUp") focus(index - 1);
       else if (ev.key === "Home") focus(0);
       else if (ev.key === "End") focus(list.length - 1);
+      else if (ev.key === "Enter" || ev.key === " ") list[index]?.click();
       else if (ev.key === "Escape") close(true);
       else if (ev.key === "Tab") {
-        close();
+        close(true);
         return;
       } else return;
       ev.preventDefault();
@@ -1762,16 +1830,15 @@ function vaultSwitcher(vaults, open, onPick) {
   }
 
   trigger.addEventListener("click", () => (menu ? close() : openMenu()));
+  wrap.addEventListener("focusout", (ev) => {
+    if (ev.relatedTarget && !wrap.contains(ev.relatedTarget)) close();
+  });
   trigger.addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
     ev.preventDefault();
     openMenu(ev.key === "ArrowUp");
   });
   return wrap;
-}
-
-function clamp(value, min, max) {
-  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : min;
 }
 
 /** True if a generator problem concerns a field under "Weitere Optionen". */
@@ -1913,7 +1980,7 @@ function ssoPicker(onChange) {
         type: "button",
         class: "sso-choice",
         "aria-pressed": provider === value ? "true" : "false",
-        title: provider ? t("ssoWith", [provider]) : t("ssoPassword"),
+        "data-tip": provider ? t("ssoWith", [provider]) : t("ssoPassword"),
         "aria-label": provider ? t("ssoWith", [provider]) : t("ssoPassword"),
         onclick: () => {
           value = provider;
@@ -1930,26 +1997,33 @@ function ssoPicker(onChange) {
 function showAddLogin(ctx) {
   const info = ctx.tabInfo?.web ? ctx.tabInfo : null;
   const name = h("input", { class: "input", id: "add-name", type: "text", autocomplete: "off", spellcheck: "false" });
-  const url = h("input", { class: "input", id: "add-url", type: "url", autocomplete: "off", spellcheck: "false" });
+  const url = h("input", { class: "input", id: "add-url", type: "text", inputmode: "url", autocomplete: "off", spellcheck: "false" });
   const username = h("input", { class: "input", id: "add-user", type: "text", autocomplete: "off", spellcheck: "false" });
   name.value = info ? info.host : "";
   url.value = info ? info.origin : "";
-  let passwordInput = null;
   /** The generator's last preview put into the field: kept in the generator history only if the login is saved with it. */
   let generated = "";
   const generateBtn = iconButton("wand", t("generate"), async () => {
     // A preview with the popup's own options, else the app's default preset.
     const password = await guarded(() => api.generate(null));
-    if (typeof password === "string" && passwordInput) {
+    if (typeof password === "string" && secret.input.isConnected) {
       generated = password;
-      passwordInput.value = password;
-      passwordInput.type = "text";
+      secret.input.value = password;
+      secret.setVisible(true);
     }
   });
-  generateBtn.tabIndex = -1;
-  const secret = secretInput({ id: "add-pass", "aria-label": t("password") }, [generateBtn]);
-  passwordInput = secret.input;
-  const error = h("p", { class: "field-error", role: "alert", hidden: true });
+  const secret = secretInput({ id: "add-pass" }, [generateBtn]);
+  secret.input.dataset.vaultId = ctx.vaultId || "";
+  const error = h("p", { id: "add-error", class: "field-error", role: "alert", hidden: true });
+  const fields = [name, url, secret.input];
+  const showError = (key, field) => {
+    field.closest(".field")?.append(error);
+    error.textContent = t(key);
+    error.hidden = false;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", error.id);
+    field.focus();
+  };
   const userLabel = h("label", { for: "add-user", text: t("username") });
   const passLabel = h("label", { for: "add-pass", text: t("password") });
   const ssoHint = h("p", { class: "field-hint", hidden: true });
@@ -1968,29 +2042,37 @@ function showAddLogin(ctx) {
     {
       class: "form",
       id: "add-form",
+      noValidate: true,
       onsubmit: async (ev) => {
         ev.preventDefault();
+        if (saveButton.disabled) return;
         error.hidden = true;
+        for (const field of fields) {
+          field.removeAttribute("aria-invalid");
+          field.removeAttribute("aria-describedby");
+        }
         if (!name.value.trim()) {
-          error.textContent = t("nameRequired");
-          error.hidden = false;
-          name.focus();
+          showError("nameRequired", name);
+          return;
+        }
+        const website = loginWebsite(url.value);
+        if (website === null) {
+          showError("websiteInvalid", url);
           return;
         }
         const provider = picker.value();
         if (!secret.input.value && !provider) {
-          error.textContent = t("passwordRequired");
-          error.hidden = false;
-          secret.input.focus();
+          showError("passwordRequired", secret.input);
           return;
         }
         setBusy(saveButton, true);
         try {
           await api.saveLogin({
             name: name.value.trim(),
-            url: url.value.trim(),
+            url: website,
             username: provider ? "" : username.value.trim(),
             password: secret.input.value,
+            vaultId: secret.input.dataset.vaultId,
             generated: generated !== "" && secret.input.value === generated,
             sso: provider ? { provider, account: username.value.trim(), organization: "" } : null,
           });
@@ -1999,8 +2081,10 @@ function showAddLogin(ctx) {
         } catch (err) {
           setBusy(saveButton, false);
           if (!routeError(err)) {
+            form.append(error);
             error.textContent = errorText(err?.code);
             error.hidden = false;
+            error.scrollIntoView({ block: "nearest" });
           }
         }
       },
@@ -2024,11 +2108,61 @@ function showAddLogin(ctx) {
     ),
     "add",
   );
-  requestAnimationFrame(() => (username.value ? secret.input : username).focus());
+  requestAnimationFrame(() => (name.value ? username : name).focus());
 }
 
 function field(label, id, control) {
   return h("div", { class: "field" }, h("label", { for: id, text: label }), control);
+}
+
+function installPopupTooltips() {
+  const tip = h("div", { class: "popup-tooltip", hidden: true, "aria-hidden": "true" });
+  document.body.append(tip);
+  let anchor;
+  let timer;
+  const hide = () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    anchor = null;
+    tip.hidden = true;
+  };
+  const place = () => {
+    tip.textContent = anchor.dataset.tip;
+    const rect = anchor.getBoundingClientRect();
+    const left = rect.left + (rect.width - tip.offsetWidth) / 2;
+    const above = rect.top - tip.offsetHeight - 6;
+    tip.style.left = `${Math.max(6, Math.min(left, innerWidth - tip.offsetWidth - 6))}px`;
+    tip.style.top = `${above < 6 ? rect.bottom + 6 : above}px`;
+  };
+  const observer = new MutationObserver(() => {
+    if (!anchor?.isConnected || !anchor.dataset.tip) hide();
+    else if (!tip.hidden && tip.textContent !== anchor.dataset.tip) place();
+  });
+  const schedule = (ev) => {
+    const target = ev.target.closest?.("[data-tip]");
+    if (!target || target === anchor) return;
+    hide();
+    anchor = target;
+    observer.observe(app, { subtree: true, childList: true });
+    observer.observe(target, { attributes: true, attributeFilter: ["data-tip"] });
+    timer = setTimeout(() => {
+      if (!target.isConnected || !target.dataset.tip) return;
+      if (target.matches(".row-name, .row-sub:not(.row-sso)") && target.scrollWidth <= target.clientWidth) return;
+      const menuText = target.querySelector(".menu-text");
+      if (menuText && menuText.scrollWidth <= menuText.clientWidth) return;
+      tip.hidden = false;
+      place();
+    }, 420);
+  };
+  document.addEventListener("pointerover", (ev) => { if (ev.pointerType !== "touch") schedule(ev); });
+  document.addEventListener("pointerout", (ev) => { if (!anchor?.contains(ev.relatedTarget)) hide(); });
+  document.addEventListener("focusin", (ev) => { if (ev.target.matches(":focus-visible")) schedule(ev); });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("pointerdown", hide);
+  document.addEventListener("keydown", hide);
+  document.addEventListener("scroll", hide, true);
+  window.addEventListener("blur", hide);
+  return hide;
 }
 
 // ---------------------------------------------------------------------------
@@ -2038,6 +2172,12 @@ function field(label, id, control) {
 async function boot() {
   document.documentElement.lang = uiLanguage();
   document.title = "Keystead";
+  dismissPopupTooltip = installPopupTooltips();
+  document.addEventListener("copy", protectClipboard);
+  document.addEventListener("cut", protectClipboard);
+  document.addEventListener("contextmenu", (ev) => {
+    if (!ev.target.closest?.("input:not([type=range]):not([type=checkbox]), textarea")) ev.preventDefault();
+  });
   const loadingTimer = setTimeout(showLoading, 150);
   try {
     const pairing = await api.pairState().catch(() => null);

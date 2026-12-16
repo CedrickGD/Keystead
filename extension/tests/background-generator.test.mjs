@@ -86,12 +86,29 @@ test("copying the preview has the app copy it and keep it in the history", async
   const copied = await fake.fromPopup({ type: "popup:copy-generated", password: "Preview-1" });
   assert.deepEqual(copied, { ok: true, data: { remembered: true } });
   assert.deepEqual(sent(), [
-    { type: "copy_secret", text: "Preview-1" },
-    { type: "remember_generated", password: "Preview-1" },
+    { type: "copy_secret", text: "Preview-1", vaultId: "v1" },
+    { type: "remember_generated", password: "Preview-1", vaultId: "v1" },
   ]);
   assert.deepEqual(await fake.fromPopup({ type: "popup:copy-generated", password: "" }), { ok: false, error: "invalid_request" });
   assert.deepEqual(await fake.fromPopup({ type: "popup:copy-generated", password: "x".repeat(1025) }), { ok: false, error: "invalid_request" });
   assert.equal(sent().length, 2);
+});
+
+test("switching vaults between copying and remembering never targets the new vault", async () => {
+  let open = "v1";
+  const history = [];
+  fake.app = appWith({
+    copy_secret: () => { open = "v2"; return null; },
+    remember_generated: ({ vaultId }) => {
+      if (vaultId && vaultId !== open) throw { error: "locked" };
+      history.push(open);
+      return null;
+    },
+  });
+  const result = await fake.fromPopup({ type: "popup:copy-generated", password: "A  B", vaultId: "v1" });
+  assert.deepEqual(history, []);
+  assert.deepEqual(result, { ok: true, data: { remembered: false } });
+  assert.deepEqual(sent().map((r) => r.vaultId), ["v1", "v1"]);
 });
 
 test("an older app without remember_generated: copying still works", async () => {
@@ -107,7 +124,7 @@ test("filling the preview stores it only once a field took it", async () => {
   fake.tabMessage = (_tabId, message) => (message.type === "bg:fill-generated" ? { filled: 1 } : undefined);
   const filled = await fake.fromPopup({ type: "popup:fill-generated", tabId: 7, password: "Preview-1" });
   assert.deepEqual(filled, { ok: true, data: { filled: 1, remembered: true } });
-  assert.deepEqual(sent(), [{ type: "remember_generated", password: "Preview-1" }]);
+  assert.deepEqual(sent(), [{ type: "remember_generated", password: "Preview-1", vaultId: "v1" }]);
   assert.equal(fake.tabMessages[0].message.password, "Preview-1");
 
   fake.requests.length = 0;
@@ -122,7 +139,7 @@ test("context menu and shortcut: a preview, stored after the fill only", async (
   await idle();
   assert.deepEqual(sent(), [
     { type: "generate_password", remember: false },
-    { type: "remember_generated", password: "Preview-1" },
+    { type: "remember_generated", password: "Preview-1", vaultId: "v1" },
   ]);
 
   fake.requests.length = 0;
@@ -132,6 +149,19 @@ test("context menu and shortcut: a preview, stored after the fill only", async (
   await idle();
   assert.deepEqual(sent(), [{ type: "generate_password", remember: false }]);
   assert.ok(fake.tabMessages.some((m) => m.message.type === "bg:toast" && m.message.key === "csNoField"));
+});
+
+test("the shortcut refreshes missing or stale vault status and warns if history fails", async () => {
+  fake.tabMessage = () => ({ filled: 1 });
+  fake.app = appWith({ remember_generated: () => { throw { error: "locked" }; } });
+  for (const status of [null, { state: "unlocked", vaultId: "old" }]) {
+    await chrome.storage.session.set({ status });
+    fake.tabMessages.length = fake.requests.length = 0;
+    for (const fn of chrome.commands.onCommand.listeners) fn("generate", fake.tabs[0]);
+    await idle();
+    assert.equal(sent().at(-1)?.vaultId, "v1");
+    assert.ok(fake.tabMessages.some((m) => m.message.type === "bg:toast" && m.message.key === "csHistoryFailed"));
+  }
 });
 
 test("the shortcut uses the popup's own options when it has some", async () => {
@@ -151,7 +181,7 @@ test("a page suggestion is a preview; only Verwenden stores it", async () => {
   assert.deepEqual(await fake.fromPage({ type: "cs:suggestion-used", password: "Preview-1" }, PAGE), { ok: true, data: { remembered: true } });
   // Used once.
   assert.deepEqual(await fake.fromPage({ type: "cs:suggestion-used", password: "Preview-1" }, PAGE), { ok: true, data: { remembered: false } });
-  assert.deepEqual(sent().slice(1), [{ type: "remember_generated", password: "Preview-1" }]);
+  assert.deepEqual(sent().slice(1), [{ type: "remember_generated", password: "Preview-1", vaultId: "v1" }]);
 });
 
 test("a content script cannot use the popup's generator messages", async () => {
@@ -159,6 +189,17 @@ test("a content script cannot use the popup's generator messages", async () => {
     assert.deepEqual(await fake.fromPage({ type, password: "x", tabId: 7 }, PAGE), { ok: false, error: "invalid_request" });
   }
   assert.deepEqual(sent(), []);
+});
+
+test("password and SSO login saves remain bound to the popup vault after a switch", async () => {
+  fake.app = appWith({ save_login: ({ vaultId }) => {
+    if (vaultId && vaultId !== "v2") throw { error: "locked" };
+    return { id: "wrong-vault" };
+  } });
+  for (const fields of [{ password: "typed" }, { password: "", sso: { provider: "Google" } }]) {
+    const result = await fake.fromPopup({ type: "popup:save-login", vaultId: "v1", name: "Example", url: PAGE, username: "max", ...fields });
+    assert.deepEqual(result, { ok: false, error: "locked" });
+  }
 });
 
 test("a new login keeps a generated password in the history, a typed one not", async () => {
@@ -181,9 +222,9 @@ test("a preview the popup reported already is not remembered again", async () =>
     data: { filled: 1, remembered: true },
   });
   assert.deepEqual(sent(), [
-    { type: "copy_secret", text: "Preview-1" },
-    { type: "remember_generated", password: "Preview-1" },
-    { type: "copy_secret", text: "Preview-1" },
+    { type: "copy_secret", text: "Preview-1", vaultId: "v1" },
+    { type: "remember_generated", password: "Preview-1", vaultId: "v1" },
+    { type: "copy_secret", text: "Preview-1", vaultId: "v1" },
   ]);
 });
 
@@ -198,6 +239,8 @@ test("the status tells the app's generator version; apps without one count as 1"
 });
 
 test("an app before the generator rework gets no options it would ignore", async () => {
+  // The shortcut refreshes status before generating. The live app must also be old.
+  fake.app = appWith({ status: () => ({ paired: true, unlocked: true, vaultId: "v1", vaultName: "Privat" }) });
   await chrome.storage.session.set({ status: { state: "unlocked", vaultName: "Privat", vaultId: "v1", generatorVersion: 1, error: null, ts: Date.now() } });
   fake.tabMessage = (_tabId, message) => (message.type === "bg:fill-generated" ? { filled: 1 } : undefined);
   for (const options of [

@@ -323,7 +323,11 @@ impl VaultBackend for FakeBackend {
 
     // `preview_password`: the trait's default (the core generator, nothing stored).
 
-    fn remember_generated(&self, password: &str) -> Result<(), BridgeError> {
+    fn remember_generated(
+        &self,
+        password: &str,
+        _vault_id: Option<&str>,
+    ) -> Result<(), BridgeError> {
         self.generated.lock().unwrap().push(password.to_owned());
         Ok(())
     }
@@ -335,6 +339,7 @@ impl VaultBackend for FakeBackend {
         username: &str,
         password: &str,
         sso: Option<&keystead_core::model::SsoData>,
+        _vault_id: Option<&str>,
     ) -> Result<String, BridgeError> {
         let mut items = self.items.lock().unwrap();
         let id = format!("new-{}", items.len());
@@ -358,7 +363,7 @@ impl VaultBackend for FakeBackend {
         Ok(item.id.clone())
     }
 
-    fn copy_secret(&self, text: &str) -> Result<(), BridgeError> {
+    fn copy_secret(&self, text: &str, _vault_id: Option<&str>) -> Result<(), BridgeError> {
         self.copied.lock().unwrap().push(text.to_owned());
         Ok(())
     }

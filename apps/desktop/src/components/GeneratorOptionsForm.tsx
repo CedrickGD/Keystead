@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, CircleAlert, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, CircleAlert, RotateCcw } from "lucide-react";
 import { DEFAULT_SYMBOLS, type GeneratorOptions, type Wordlist } from "../lib/types";
 import { clamp } from "../lib/utils";
 import {
@@ -69,41 +69,70 @@ function NumberInput({
 }) {
   const [draft, setDraft] = useState(String(value));
   const focused = useRef(false);
+  const draftValue = draft === "" ? value : Number(draft);
   useEffect(() => {
     if (!focused.current) setDraft(String(value));
   }, [value]);
   const commit = () => {
-    const parsed = Number(draft);
-    const n = draft.trim() === "" || !Number.isFinite(parsed) ? value : clamp(Math.round(parsed), min, max);
+    const n = clamp(draftValue, min, max);
+    setDraft(String(n));
+    if (n !== value) onChange(n);
+  };
+  const stepBy = (delta: number) => {
+    const n = clamp(draftValue + delta, min, max);
     setDraft(String(n));
     if (n !== value) onChange(n);
   };
   return (
-    <input
-      id={id}
-      type="number"
-      inputMode="numeric"
-      className={`input gen-number ${invalid ? "invalid" : ""}`}
-      min={min}
-      max={max}
-      value={draft}
-      disabled={disabled}
-      aria-label={label}
-      aria-invalid={invalid || undefined}
-      onFocus={() => (focused.current = true)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value.trim() !== "" && Number.isInteger(n) && n >= min && n <= max) onChange(n);
-      }}
-      onBlur={() => {
-        focused.current = false;
-        commit();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-      }}
-    />
+    // A text field with Keystead's own stepper: the native number spinner is drawn by Windows.
+    <div className={`number-field ${invalid ? "invalid" : ""} ${disabled ? "disabled" : ""}`}>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        className={`input gen-number ${invalid ? "invalid" : ""}`}
+        value={draft}
+        disabled={disabled}
+        role="spinbutton"
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={clamp(draftValue, min, max)}
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        onFocus={() => (focused.current = true)}
+        onChange={(e) => {
+          const text = e.target.value.trim();
+          // Reject a malformed paste as a whole. Stripping characters turns "1e2" into 12.
+          if (!/^\d*$/.test(text)) return;
+          setDraft(text);
+          const n = Number(text);
+          if (text !== "" && Number.isInteger(n) && n >= min && n <= max) onChange(n);
+        }}
+        onBlur={() => {
+          focused.current = false;
+          commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            stepBy((e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+          } else if (e.key === "PageUp" || e.key === "PageDown") {
+            e.preventDefault();
+            stepBy(e.key === "PageUp" ? 10 : -10);
+          }
+        }}
+      />
+      <div className="number-steps" aria-hidden>
+        <button type="button" tabIndex={-1} disabled={disabled || draftValue >= max} onMouseDown={(e) => e.preventDefault()} onClick={() => stepBy(1)}>
+          <ChevronUp />
+        </button>
+        <button type="button" tabIndex={-1} disabled={disabled || draftValue <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => stepBy(-1)}>
+          <ChevronDown />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -229,7 +258,7 @@ export function EntropyHint({ options }: { options: GeneratorOptions }) {
       ? t("generator.entropyPool", { pool: int.format(entropy.pool) })
       : t("generator.entropyWords", { bits: one.format(entropy.bitsPerWord ?? 0), size: int.format(entropy.listSize ?? 0) });
   return (
-    <div className="gen-entropy" data-score={score} title={t("generator.entropyHint")}>
+    <div className="gen-entropy" data-score={score} data-tip={t("generator.entropyHint")}>
       <span className="gen-entropy-dot" aria-hidden />
       <span className="gen-entropy-bits">{t("generator.entropy", { bits: int.format(entropy.bits) })}</span>
       <span className="gen-entropy-label">{t(`strength.${score}`)}</span>
@@ -281,7 +310,7 @@ export function GeneratorOptionsForm({
       // Keep at least one character group enabled.
       disabled={options[cls] && enabled === 1}
       onClick={() => set({ [cls]: !options[cls] })}
-      title={t(CLASS_LABEL_KEYS[cls])}
+      data-tip={t(CLASS_LABEL_KEYS[cls])}
       aria-label={t(CLASS_LABEL_KEYS[cls])}
     >
       <span className="gen-toggle-box" aria-hidden />

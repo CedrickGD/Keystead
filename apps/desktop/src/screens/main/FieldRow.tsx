@@ -14,6 +14,7 @@ function FieldRowLayout({
   value,
   mono,
   multiline,
+  sensitive,
   actions,
   footer,
 }: {
@@ -21,6 +22,7 @@ function FieldRowLayout({
   value: ReactNode;
   mono?: boolean;
   multiline?: boolean;
+  sensitive?: boolean;
   actions: ReactNode;
   footer?: ReactNode;
 }) {
@@ -28,7 +30,7 @@ function FieldRowLayout({
     <div className={`fieldrow ${label ? "" : "no-label"}`}>
       <div className="fieldrow-main">
         {label && <div className="fieldrow-label">{label}</div>}
-        <div className={`fieldrow-value selectable ${mono ? "mono" : ""} ${multiline ? "multiline" : ""}`}>{value}</div>
+        <div className={`fieldrow-value selectable ${mono ? "mono" : ""} ${multiline ? "multiline" : ""}`} data-sensitive={sensitive ? "" : undefined}>{value}</div>
         {footer}
       </div>
       <div className="fieldrow-actions">{actions}</div>
@@ -72,7 +74,7 @@ export function FieldRow({
   if (display !== undefined) content = display;
   else if (href)
     content = (
-      <button type="button" className="field-link truncate" onClick={() => openExternal(href)} title={value}>
+      <button type="button" className="field-link truncate" onClick={() => openExternal(href)} data-tip={value}>
         {value}
       </button>
     );
@@ -84,6 +86,7 @@ export function FieldRow({
       value={content}
       mono={mono}
       multiline={multiline}
+      sensitive={sensitive}
       footer={footer}
       actions={
         <>
@@ -93,7 +96,7 @@ export function FieldRow({
               type="button"
               className="icon-btn"
               onClick={() => openExternal(href)}
-              title={t("item.openWebsite")}
+              data-tip={t("item.openWebsite")}
               aria-label={t("item.openWebsite")}
             >
               <ExternalLink />
@@ -147,6 +150,7 @@ export function SecretFieldRow({ itemId, field, revision, label, copyLabel, pass
       value={content}
       mono={mono && shown}
       multiline={multiline && shown}
+      sensitive={shown}
       actions={
         <>
           <button
@@ -154,7 +158,7 @@ export function SecretFieldRow({ itemId, field, revision, label, copyLabel, pass
             className="icon-btn"
             onClick={secret.toggle}
             aria-busy={secret.loading}
-            title={toggleLabel}
+            data-tip={toggleLabel}
             aria-label={`${toggleLabel}: ${label}`}
             aria-pressed={shown}
           >

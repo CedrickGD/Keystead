@@ -173,17 +173,42 @@
 
 /* 16 px text in fields: no zoom-in on focus (iOS), easier to read. */
 :root[data-layout="phone"] .input,
-:root[data-layout="phone"] .select-wrap select,
-:root[data-layout="phone"] textarea.input {
+:root[data-layout="phone"] .select-wrap .select-button.input {
   height: 44px;
   font-size: 16px;
 }
 
+:root[data-layout="phone"] textarea.input {
+  height: auto;
+}
+
 :root[data-layout="phone"] .input.lg,
-:root[data-layout="phone"] .select-wrap.lg select,
+:root[data-layout="phone"] .select-wrap.lg .select-button.input,
 :root[data-layout="phone"] .auth-card .input.lg,
-:root[data-layout="phone"] .auth-card .select-wrap.lg select {
+:root[data-layout="phone"] .auth-card .select-wrap.lg .select-button.input {
   height: 48px;
+}
+
+:root[data-layout="phone"] .chip-select .select-button {
+  position: relative;
+}
+
+:root[data-layout="phone"] .chip-select .select-button::before {
+  content: "";
+  position: absolute;
+  inset: -11px 0;
+}
+
+:root[data-layout="phone"] .date-button.input {
+  padding-right: 48px;
+}
+
+:root[data-layout="phone"] .number-steps {
+  display: none;
+}
+
+:root[data-layout="phone"] .number-field .input {
+  padding-right: 10px;
 }
 
 :root[data-layout="phone"] .menu {
@@ -727,6 +752,18 @@
 }
 
 /* ---------- Dialogs and toasts ---------- */
+
+:root[data-layout="phone"] .select-option {
+  min-height: 44px;
+}
+
+:root[data-layout="phone"] .date-popover {
+  width: 420px;
+}
+
+:root[data-layout="phone"] .date-cell {
+  height: 44px;
+}
 
 /* Dialogs sit at the bottom, in thumb reach; the keyboard pushes them up (the webview shrinks). */
 :root[data-layout="phone"] .modal-overlay {

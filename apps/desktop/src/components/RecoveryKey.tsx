@@ -24,7 +24,7 @@ export function RecoveryKeyReveal({
   return (
     <div className="recovery-reveal">
       <div className="recovery-key">
-        <code className="selectable" aria-label={t("recovery.keyAria")}>
+        <code className="selectable" data-sensitive="" aria-label={t("recovery.keyAria")}>
           {value}
         </code>
         <button

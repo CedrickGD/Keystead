@@ -111,7 +111,11 @@ pub trait VaultBackend: Send + Sync + 'static {
     /// history of the unlocked vault (`remember_generated`). Default:
     /// `InvalidRequest` – not supported, the extension then treats the app
     /// like an older one.
-    fn remember_generated(&self, password: &str) -> std::result::Result<(), BridgeError> {
+    fn remember_generated(
+        &self,
+        password: &str,
+        _vault_id: Option<&str>,
+    ) -> std::result::Result<(), BridgeError> {
         let _ = password;
         Err(BridgeError::InvalidRequest)
     }
@@ -124,6 +128,7 @@ pub trait VaultBackend: Send + Sync + 'static {
         username: &str,
         password: &str,
         sso: Option<&SsoData>,
+        vault_id: Option<&str>,
     ) -> std::result::Result<String, BridgeError>;
     /// Replaces the password of a login; returns its id.
     fn update_password(
@@ -143,7 +148,15 @@ pub trait VaultBackend: Send + Sync + 'static {
     /// ([`keystead_core::settings::load`]); since the copy goes through the
     /// core clipboard module, the app's "clear on lock" covers it as well.
     /// An app that holds its settings in memory may override it.
-    fn copy_secret(&self, text: &str) -> std::result::Result<(), BridgeError> {
+    fn copy_secret(
+        &self,
+        text: &str,
+        vault_id: Option<&str>,
+    ) -> std::result::Result<(), BridgeError> {
+        if vault_id.is_some() {
+            // Only a backend holding the vault lock can honour a scoped copy.
+            return Err(BridgeError::InvalidRequest);
+        }
         let seconds = keystead_core::settings::load().clipboard_clear_seconds;
         let clear_after = (seconds > 0).then(|| Duration::from_secs(u64::from(seconds)));
         keystead_core::clipboard::copy_secret(text, clear_after).map_err(|e| {
@@ -178,7 +191,7 @@ pub trait VaultBackend: Send + Sync + 'static {
                 (Zeroizing::new(digits), Some(code.remaining))
             }
         };
-        self.copy_secret(&text)?;
+        self.copy_secret(&text, None)?;
         Ok(remaining)
     }
     /// Called after a successful deliberate user action from the browser
@@ -416,14 +429,15 @@ impl Dispatcher {
                     json(&backend.generate_password(options)?)
                 }
             }
-            Payload::RememberGenerated { password } => {
+            Payload::RememberGenerated { password, vault_id } => {
                 if password.is_empty() || password.chars().count() > MAX_REMEMBERED_CHARS {
                     return Err(BridgeError::InvalidRequest);
                 }
-                backend.remember_generated(&password)?;
+                backend.remember_generated(&password, vault_id.as_deref())?;
                 Ok(Value::Null)
             }
             Payload::SaveLogin {
+                vault_id,
                 name,
                 url,
                 username,
@@ -437,7 +451,14 @@ impl Dispatcher {
                     return Err(BridgeError::InvalidRequest);
                 }
                 json(&IdData {
-                    id: backend.save_login(&name, &url, &username, &password, sso.as_ref())?,
+                    id: backend.save_login(
+                        &name,
+                        &url,
+                        &username,
+                        &password,
+                        sso.as_ref(),
+                        vault_id.as_deref(),
+                    )?,
                 })
             }
             Payload::UpdatePassword { item_id, password } => json(&IdData {
@@ -451,11 +472,11 @@ impl Dispatcher {
                 let remaining = backend.copy_field(&item_id, field)?;
                 json(&CopyData { remaining })
             }
-            Payload::CopySecret { text } => {
+            Payload::CopySecret { text, vault_id } => {
                 if text.is_empty() {
                     return Err(BridgeError::InvalidRequest);
                 }
-                backend.copy_secret(&text)?;
+                backend.copy_secret(&text, vault_id.as_deref())?;
                 Ok(Value::Null)
             }
         }

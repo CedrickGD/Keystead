@@ -304,6 +304,7 @@ export interface AppInfo {
 export interface SessionState {
   unlocked: boolean;
   vault: VaultInfo | null;
+  lockEpoch: number;
 }
 
 /**

@@ -69,6 +69,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
+    // Keep vault fields out of the system password manager and autofill UI.
+    webView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     // The UI is served from the app's own origin (tauri.localhost) and never
     // loads anything else: no file://, content:// or geolocation access.
     webView.settings.apply {
